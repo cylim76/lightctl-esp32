@@ -309,6 +309,67 @@
         "temperature_c": 26,
         "fan_code": 2
       }
+    },
+    {
+      "sequence": 64,
+      "board_start_us": 2701524573,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8857, 4165, 511, 1542, 510, 579, 461, 573, 460, 549, 484, 1606, 460, 572, 461, 581, 460, 531, 510, 547, 486, 530, 510, 549, 484, 572, 461, 572, 461, 572, 461, 572, 461, 574, 459, 1605, 485, 530, 511, 1588, 505, 1551, 510, 531, 510, 530, 511, 571, 461, 573, 461, 1620, 461, 531, 510, 1579, 486, 1613, 460],
+      "received_at": "2026-12-09T19:58:38+08:00",
+      "serial_burst_prefix_us": [
+        66,
+        140802
+      ],
+      "protocol": "LG28",
+      "checksum_valid": true,
+      "decoded_hex": "0x8800B0B",
+      "button": "power_on",
+      "remote_power_before": "off",
+      "frame_type": "power_on_state",
+      "decoded_state": {
+        "mode": "cool",
+        "temperature_c": 26,
+        "fan_code": 0
+      }
+    },
+    {
+      "sequence": 65,
+      "board_start_us": 2708179030,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8859, 4180, 536, 1542, 512, 552, 489, 529, 512, 546, 487, 1611, 462, 529, 513, 544, 487, 530, 512, 544, 488, 554, 487, 546, 457, 568, 511, 1618, 464, 545, 488, 544, 489, 552, 488, 1563, 459, 590, 512, 1560, 513, 570, 462, 530, 510, 530, 511, 546, 487, 554, 489, 529, 510, 531, 458, 1638, 512, 544, 489],
+      "received_at": "2026-12-09T19:58:44+08:00",
+      "protocol": "LG28",
+      "checksum_valid": true,
+      "decoded_hex": "0x8808A02",
+      "button": "temp_down",
+      "temperature_before_c": 26,
+      "button_attribution": "confirmed_by_operator",
+      "decoded_state": {
+        "mode": "cool",
+        "temperature_c": 25,
+        "fan_code": 0
+      }
+    },
+    {
+      "sequence": 66,
+      "board_start_us": 2713635171,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8837, 4159, 512, 1551, 511, 530, 479, 570, 511, 530, 480, 1600, 512, 552, 488, 547, 486, 531, 511, 528, 513, 552, 489, 530, 511, 543, 489, 1595, 434, 590, 511, 553, 489, 544, 488, 1562, 512, 544, 488, 544, 490, 1577, 486, 546, 489, 579, 463, 528, 512, 544, 490, 528, 512, 544, 488, 553, 489, 1584, 490],
+      "received_at": "2026-12-09T19:58:50+08:00",
+      "protocol": "LG28",
+      "checksum_valid": true,
+      "decoded_hex": "0x8808901",
+      "button": "temp_down",
+      "temperature_before_c": 25,
+      "button_attribution": "confirmed_by_operator",
+      "decoded_state": {
+        "mode": "cool",
+        "temperature_c": 24,
+        "fan_code": 0
+      }
     }
   ]
 }
