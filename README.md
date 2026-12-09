@@ -27,7 +27,7 @@
 - 移动端配置页写入 Wi-Fi SSID/密码和至少 12 位的管理密码，随后重启为 STA 模式。
 - Wi-Fi 断线指数退避自动重连；串口打印连接状态和 IPv4 地址。
 - STA 地址由 DHCP 获取；联网后发布可配置的 `http://<设备名>.local` mDNS 地址，默认 `http://lightgw.local`。页面同时显示 IPv4、STA MAC 和 RSSI，mDNS 不可用时可继续使用当前 IPv4。
-- 管理员可从 Web 明确确认后进入安全重新配网：仅清除 Wi-Fi 凭据并重启到随机 WPA2 临时热点，保留原管理认证；配网完成即关闭热点。
+- 运行中长按 BOOT 3 秒，或从管理页确认「重新配置 Wi-Fi」，即可开启临时 WPA2 热点。网关试连并获取 IP 后才保存新网络，保留管理认证和 Zigbee 配对。
 - 管理密码使用随机盐 + PBKDF2-HMAC-SHA256 保存；新凭据使用 8,192 次迭代，旧版 120,000 次凭据在首次成功登录后异步迁移。控制页面使用表单登录和仅存于 RAM 的会话令牌，避免 ESP32-C6 在每个 API 请求上重复执行高成本派生。
 - 管理页支持版本化 JSON 配置备份/恢复：覆盖 56 条定时、两组 LG OFF 码及 BH1750/SHT31/RainMaker 非敏感扩展设置，导入采用 SHA-256 校验、两阶段确认及 `runtime_nvs` 掉电回滚日志；不会导出密码、RainMaker 凭据、Zigbee 密钥/配对/端点映射。
 - Coordinator 建网、180 秒允许入网、设备 announce、Active Endpoint/Simple Descriptor/model 发现。
@@ -247,8 +247,10 @@ idf.py -p COM7 erase-flash flash monitor
 
 2. 手机连接该热点，浏览器访问 `http://192.168.4.1/`。
 3. 输入办公室 Wi-Fi、设备名称（默认 `lightgw`）、管理用户名和至少 12 位管理密码。设备名仅允许小写字母、数字和中间连字符，例如 `lightgw-office1`。固件不会在日志或状态 API 中回显 Wi-Fi 密码。
-4. 保存后板子重启。串口出现 DHCP 地址和 `mDNS started` 日志，在同一局域网访问 `http://<设备名>.local`；若客户端或网络不支持 mDNS，则使用日志/页面显示的当前 IPv4。
+4. 点「试连并保存」。网关拿到 IP 后才保存并重启，失败时可以在配网页重试。串口出现 DHCP 地址和 `mDNS started` 日志，在同一局域网访问 `http://<设备名>.local`；若客户端或网络不支持 mDNS，则使用日志/页面显示的当前 IPv4。
 5. 在页面内的管理员登录表单输入刚设置的凭据。旧固件升级后的第一次登录可能需要约两分钟完成一次旧哈希校验；成功后会异步迁移，后续登录和 API 请求不会重复执行旧版高成本校验。
+
+更换 Wi-Fi 时，在网关正常运行后长按 **BOOT（GPIO9）约 3 秒**，或在管理页「网络访问」点「重新配置 Wi-Fi」。连接 `LightGW-XXXXXX` 后，用原管理员账号登录，只需填写新的 Wi-Fi 名称和密码。若试连时手机因热点换信道而断开，请重新连接热点后打开 `http://192.168.4.1/`。在试连成功前重启网关，可恢复尝试原来的 Wi-Fi。
 
 如果办公室 Wi-Fi 使用开放认证、WPA-Enterprise/802.1X、强制门户或仅 5 GHz，本版 STA 配置不适用。当前阈值为 WPA2-PSK，WPA2/WPA3 personal mixed AP 可按现场结果调整。
 
