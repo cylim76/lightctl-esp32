@@ -116,6 +116,7 @@ class Handler(BaseHTTPRequestHandler):
                 single_action=body["single_action"],
                 double_action=body["double_action"],
                 long_action=body["long_action"],
+                toggle_target=body.get("toggle_target", RF_STATUS["remotes"][body["remote"]].get("toggle_target", 0)),
             )
             return self._json({"ok": True, "message": "remote profile updated"})
         self._json({"ok": True, "message": "test accepted"})

@@ -107,18 +107,25 @@ static void execute_gesture(const rf433_gesture_event_t *event)
     if (!event || event->remote_index >= RF433_REMOTE_COUNT ||
         event->gesture < RF433_GESTURE_SINGLE || event->gesture > RF433_GESTURE_LONG) return;
     rf433_action_t action;
+    uint8_t toggle_target;
     char remote_name[RF433_REMOTE_NAME_LENGTH];
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     action = s_profiles[event->remote_index].actions[event->gesture];
+    toggle_target = s_profiles[event->remote_index].toggle_target;
     strlcpy(remote_name, s_profiles[event->remote_index].name, sizeof(remote_name));
     xSemaphoreGive(s_mutex);
 
     uint32_t command_id = 0;
-    esp_err_t err = submit_action(action, &command_id);
+    if (toggle_target && event->gesture != RF433_GESTURE_SINGLE) return;
+    if (toggle_target) action = RF433_ACTION_NONE;
+    esp_err_t err = toggle_target ?
+        device_control_submit_toggle((schedule_target_t)(toggle_target - 1), "rf433_remote", &command_id) :
+        submit_action(action, &command_id);
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     s_status.last_remote_index = event->remote_index;
     s_status.last_gesture = event->gesture;
     s_status.last_action = action;
+    s_status.last_toggle_target = toggle_target;
     s_status.last_action_uptime_ms = esp_timer_get_time() / 1000;
     s_status.last_command_id = command_id;
     if (err != ESP_OK) {
@@ -130,7 +137,7 @@ static void execute_gesture(const rf433_gesture_event_t *event)
     xSemaphoreGive(s_mutex);
     ESP_LOGI(TAG, "%s %s -> %s %s command=%lu held=%lums repeats=%u",
              remote_name[0] ? remote_name : "Remote",
-             rf433_gesture_name(event->gesture), rf433_action_name(action),
+             rf433_gesture_name(event->gesture), toggle_target ? "LIGHT_TOGGLE" : rf433_action_name(action),
              err == ESP_OK ? "queued" : esp_err_to_name(err),
              (unsigned long)command_id, (unsigned long)event->held_ms,
              event->repeat_frames);
@@ -245,6 +252,8 @@ static void process_frame(const rf433_frame_t *frame)
     } else if (now >= s_ignore_gestures_until_us) {
         int remote = match_remote_locked(frame);
         if (remote >= 0) {
+            rf433_gesture_set_single_press(&s_gesture_state, (uint8_t)remote,
+                                           s_profiles[remote].toggle_target != RF433_TOGGLE_DISABLED);
             rf433_gesture_accept_frame(&s_gesture_state, (uint8_t)remote,
                                        (uint32_t)(now / 1000));
         }
@@ -431,17 +440,19 @@ esp_err_t rf433_manager_cancel_learning(void)
 }
 
 static bool valid_profile_input(const char *name, rf433_action_t single_action,
-                                rf433_action_t double_action, rf433_action_t long_action)
+                                rf433_action_t double_action, rf433_action_t long_action, int toggle_target)
 {
-    if (!name || !name[0] || strlen(name) >= RF433_REMOTE_NAME_LENGTH) return false;
+    if (!name || !name[0] || strlen(name) >= RF433_REMOTE_NAME_LENGTH ||
+        toggle_target < -1 || toggle_target > RF433_TOGGLE_ALL) return false;
     return valid_action(single_action) && valid_action(double_action) && valid_action(long_action);
 }
 
 static void assign_profile(rf433_remote_profile_t *profile, const char *name,
                            rf433_action_t single_action, rf433_action_t double_action,
-                           rf433_action_t long_action)
+                           rf433_action_t long_action, int toggle_target)
 {
     profile->configured = true;
+    if (toggle_target >= 0) profile->toggle_target = (uint8_t)toggle_target;
     strlcpy(profile->name, name, sizeof(profile->name));
     profile->actions[RF433_GESTURE_NONE] = RF433_ACTION_NONE;
     profile->actions[RF433_GESTURE_SINGLE] = single_action;
@@ -452,11 +463,11 @@ static void assign_profile(rf433_remote_profile_t *profile, const char *name,
 esp_err_t rf433_manager_save_candidate(uint8_t remote_index, const char *name,
                                        rf433_action_t single_action,
                                        rf433_action_t double_action,
-                                       rf433_action_t long_action)
+                                       rf433_action_t long_action, int toggle_target)
 {
     if (!s_mutex || !s_status.initialized) return ESP_ERR_INVALID_STATE;
     if (remote_index >= RF433_REMOTE_COUNT ||
-        !valid_profile_input(name, single_action, double_action, long_action)) {
+        !valid_profile_input(name, single_action, double_action, long_action, toggle_target)) {
         return ESP_ERR_INVALID_ARG;
     }
     rf433_remote_profile_t profile = {0};
@@ -467,11 +478,13 @@ esp_err_t rf433_manager_save_candidate(uint8_t remote_index, const char *name,
     }
     profile.signature = s_status.candidate;
     xSemaphoreGive(s_mutex);
-    assign_profile(&profile, name, single_action, double_action, long_action);
+    assign_profile(&profile, name, single_action, double_action, long_action, toggle_target);
     esp_err_t err = rf433_storage_save(remote_index, &profile);
     if (err != ESP_OK) return err;
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     s_profiles[remote_index] = profile;
+    rf433_gesture_set_single_press(&s_gesture_state, remote_index,
+                                   profile.toggle_target != RF433_TOGGLE_DISABLED);
     s_status.candidate_ready = false;
     s_status.learning_remote_index = -1;
     s_status.learning_repeats = 0;
@@ -486,11 +499,11 @@ esp_err_t rf433_manager_save_candidate(uint8_t remote_index, const char *name,
 esp_err_t rf433_manager_update_profile(uint8_t remote_index, const char *name,
                                        rf433_action_t single_action,
                                        rf433_action_t double_action,
-                                       rf433_action_t long_action)
+                                       rf433_action_t long_action, int toggle_target)
 {
     if (!s_mutex || !s_status.initialized) return ESP_ERR_INVALID_STATE;
     if (remote_index >= RF433_REMOTE_COUNT ||
-        !valid_profile_input(name, single_action, double_action, long_action)) {
+        !valid_profile_input(name, single_action, double_action, long_action, toggle_target)) {
         return ESP_ERR_INVALID_ARG;
     }
     rf433_remote_profile_t profile;
@@ -498,11 +511,13 @@ esp_err_t rf433_manager_update_profile(uint8_t remote_index, const char *name,
     profile = s_profiles[remote_index];
     xSemaphoreGive(s_mutex);
     if (!profile.configured) return ESP_ERR_NOT_FOUND;
-    assign_profile(&profile, name, single_action, double_action, long_action);
+    assign_profile(&profile, name, single_action, double_action, long_action, toggle_target);
     esp_err_t err = rf433_storage_save(remote_index, &profile);
     if (err != ESP_OK) return err;
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     s_profiles[remote_index] = profile;
+    rf433_gesture_set_single_press(&s_gesture_state, remote_index,
+                                   profile.toggle_target != RF433_TOGGLE_DISABLED);
     xSemaphoreGive(s_mutex);
     return ESP_OK;
 }

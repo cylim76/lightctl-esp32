@@ -17,6 +17,17 @@ void rf433_gesture_init(rf433_gesture_state_t *state)
     if (state) memset(state, 0, sizeof(*state));
 }
 
+void rf433_gesture_set_single_press(rf433_gesture_state_t *state, uint8_t remote_index,
+                                   bool enabled)
+{
+    if (!state || remote_index >= RF433_REMOTE_COUNT) return;
+    rf433_gesture_remote_state_t *remote = &state->remotes[remote_index];
+    if (remote->single_press != enabled) {
+        memset(remote, 0, sizeof(*remote));
+        remote->single_press = enabled;
+    }
+}
+
 bool rf433_gesture_accept_frame(rf433_gesture_state_t *state, uint8_t remote_index,
                                 uint32_t now_ms)
 {
@@ -50,6 +61,13 @@ bool rf433_gesture_poll(rf433_gesture_state_t *state, uint32_t now_ms,
                 remote->pending_single = false;
                 *event = (rf433_gesture_event_t){
                     .remote_index = index, .gesture = RF433_GESTURE_LONG,
+                    .repeat_frames = repeats, .held_ms = held_ms,
+                };
+                return true;
+            }
+            if (remote->single_press) {
+                *event = (rf433_gesture_event_t){
+                    .remote_index = index, .gesture = RF433_GESTURE_SINGLE,
                     .repeat_frames = repeats, .held_ms = held_ms,
                 };
                 return true;

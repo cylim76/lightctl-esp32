@@ -43,7 +43,7 @@
 - 默认定时关闭，启动/重启不会主动改变继电器状态。
 - Stage 5 使用 ESP-IDF 原生 RMT：GPIO19 学习解调后的原始 mark/space，连续三次稳定后才允许确认；GPIO18 通过异步队列重放，支持两组关机码、可调载波/占空比和独立空调定时。
 - 红外码存放于 Stage 5 专用 64KB NVS 分区。38kHz 是默认配置/估计值，不会被标记为接收头实测载波；页面严格区分“任务已提交”“RMT 已发送”和“空调实际状态未知”。
-- Stage 5 的 GPIO20 可连接 3.3 V 供电的 RXB5 433 MHz OOK 接收器；RMT RX 提供固定 RAM 原始波形采集、三帧一致性学习及 EV1527/PT2262 候选识别。Web“遥控器”页最多保存 6 个单按键遥控器，每个可独立配置单击、双击、长按对应出口/企划/会议室/全部照明的明确开或关；普通接收和按键动作不写 Flash。硬件接线和验收见 [RF433 测试计划](docs/testing/RF433_TEST_PLAN.md)。
+- Stage 5 的 GPIO20 可连接 3.3 V 供电的 RXB5 433 MHz OOK 接收器；RMT RX 提供固定 RAM 原始波形采集、三帧一致性学习及 EV1527/PT2262 候选识别。Web“遥控器”页最多保存 6 个单按键遥控器，每个可独立配置单击、双击、长按对应出口/企划/会议室/全部照明的明确开或关，也可选「单键开关」在每次独立短按时切换指定照明；普通接收和按键动作不写 Flash。硬件接线和验收见 [RF433 测试计划](docs/testing/RF433_TEST_PLAN.md)。
 - Web 诊断页显示 Free Heap、Minimum Free Heap、Largest Free Block、每个 FreeRTOS 任务的 Stack High Water Mark，以及固定容量的关键内存事件；每 60 秒也会把资源摘要写入串口日志。
 
 ## 工程结构

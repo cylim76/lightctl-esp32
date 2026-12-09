@@ -24,9 +24,18 @@ typedef enum {
     RF433_ACTION_COUNT,
 } rf433_action_t;
 
+typedef enum {
+    RF433_TOGGLE_DISABLED = 0,
+    RF433_TOGGLE_LEFT,
+    RF433_TOGGLE_CENTER,
+    RF433_TOGGLE_RIGHT,
+    RF433_TOGGLE_ALL,
+} rf433_toggle_target_t;
+
 typedef struct {
     bool configured;
     char name[RF433_REMOTE_NAME_LENGTH];
+    uint8_t toggle_target;
     rf433_action_t actions[4]; /* Indexed by rf433_gesture_t. */
     rf433_frame_t signature;
 } rf433_remote_profile_t;
@@ -48,6 +57,7 @@ typedef struct {
     int8_t last_remote_index;
     rf433_gesture_t last_gesture;
     rf433_action_t last_action;
+    uint8_t last_toggle_target;
     int64_t last_action_uptime_ms;
     uint32_t last_command_id;
     char last_error[96];
@@ -61,11 +71,11 @@ esp_err_t rf433_manager_cancel_learning(void);
 esp_err_t rf433_manager_save_candidate(uint8_t remote_index, const char *name,
                                        rf433_action_t single_action,
                                        rf433_action_t double_action,
-                                       rf433_action_t long_action);
+                                       rf433_action_t long_action, int toggle_target);
 esp_err_t rf433_manager_update_profile(uint8_t remote_index, const char *name,
                                        rf433_action_t single_action,
                                        rf433_action_t double_action,
-                                       rf433_action_t long_action);
+                                       rf433_action_t long_action, int toggle_target);
 esp_err_t rf433_manager_delete_profile(uint8_t remote_index);
 esp_err_t rf433_manager_get_profile(uint8_t remote_index, rf433_remote_profile_t *profile);
 void rf433_manager_get_status(rf433_status_t *status);

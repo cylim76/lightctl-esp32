@@ -1,12 +1,13 @@
 #include "rf433_storage.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include "app_config.h"
 #include "nvs.h"
 #include "storage_manager.h"
 
-#define RF433_STORAGE_VERSION 1U
+#define RF433_STORAGE_VERSION 2U
 #define RF433_STORAGE_NAMESPACE "rf433_cfg"
 
 typedef struct {
@@ -14,6 +15,21 @@ typedef struct {
     uint16_t size;
     rf433_remote_profile_t profile;
 } rf433_profile_record_t;
+
+/* Version 2 uses a byte of the padding before actions in version 1.
+   Ignore the old padding on read, preserving the original signal and bindings. */
+typedef struct {
+    bool configured;
+    char name[RF433_REMOTE_NAME_LENGTH];
+    rf433_action_t actions[4];
+    rf433_frame_t signature;
+} rf433_profile_v1_t;
+
+_Static_assert(sizeof(rf433_profile_v1_t) == sizeof(rf433_remote_profile_t),
+               "RF433 profile record size must match version 1");
+_Static_assert(offsetof(rf433_profile_v1_t, actions) == offsetof(rf433_remote_profile_t, actions) &&
+               offsetof(rf433_profile_v1_t, signature) == offsetof(rf433_remote_profile_t, signature),
+               "RF433 v1 binding and signal offsets must remain stable");
 
 static void key_for(uint8_t index, char key[12])
 {
@@ -27,7 +43,7 @@ static bool valid_action(rf433_action_t action)
 
 static bool valid_profile(const rf433_remote_profile_t *profile)
 {
-    if (!profile || !profile->configured ||
+    if (!profile || !profile->configured || profile->toggle_target > RF433_TOGGLE_ALL ||
         !memchr(profile->name, '\0', sizeof(profile->name)) || !profile->name[0] ||
         profile->signature.pulse_count < 16 ||
         profile->signature.pulse_count > RF433_MAX_PULSES) return false;
@@ -60,7 +76,8 @@ esp_err_t rf433_storage_load(uint8_t index, rf433_remote_profile_t *profile)
     nvs_close(nvs);
     if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_ERR_NOT_FOUND;
     if (err != ESP_OK) return err;
-    if (size != sizeof(record) || record.version != RF433_STORAGE_VERSION ||
+    if (record.version == 1U) record.profile.toggle_target = RF433_TOGGLE_DISABLED;
+    if (size != sizeof(record) || (record.version != 1U && record.version != RF433_STORAGE_VERSION) ||
         record.size != sizeof(record.profile) || !valid_profile(&record.profile)) {
         storage_manager_record_corruption(APP_IR_STORAGE_PARTITION, key);
         return ESP_ERR_INVALID_VERSION;

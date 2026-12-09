@@ -21,6 +21,7 @@
 #include "zigbee_state_cache.h"
 #include "zigbee_recovery.h"
 #include "zigbee_control_retry.h"
+#include "zigbee_manual_control.h"
 
 static const uint8_t IEEE_A[8] = {1, 2, 3, 4, 5, 6, 7, 8};
 static const uint8_t IEEE_B[8] = {8, 7, 6, 5, 4, 3, 2, 1};
@@ -621,6 +622,75 @@ static void test_rf433_double_click_suppresses_first_click(void)
     CHECK(event.remote_index == 2 && event.gesture == RF433_GESTURE_DOUBLE);
 }
 
+static void test_rf433_single_press_mode_emits_two_independent_presses(void)
+{
+    rf433_gesture_state_t state;
+    rf433_gesture_event_t event;
+    rf433_gesture_init(&state);
+    rf433_gesture_set_single_press(&state, 2, true);
+    CHECK(rf433_gesture_accept_frame(&state, 2, 0));
+    CHECK(rf433_gesture_accept_frame(&state, 2, 30));
+    CHECK(!rf433_gesture_poll(&state, 209, &event));
+    CHECK(rf433_gesture_poll(&state, 210, &event));
+    CHECK(event.remote_index == 2 && event.gesture == RF433_GESTURE_SINGLE);
+    CHECK(rf433_gesture_accept_frame(&state, 2, 280));
+    CHECK(rf433_gesture_accept_frame(&state, 2, 310));
+    CHECK(rf433_gesture_poll(&state, 490, &event));
+    CHECK(event.remote_index == 2 && event.gesture == RF433_GESTURE_SINGLE);
+    CHECK(!rf433_gesture_poll(&state, 1000, &event));
+}
+
+static void test_manual_replacement_keeps_other_endpoints_and_bounds_retries(void)
+{
+    zb_manual_control_t left = {0}, right = {0};
+    zb_manual_begin(&left, 1, 0, 6000, false, true, false, false);
+    zb_manual_begin(&right, 1, 0, 6000, false, true, false, false);
+    CHECK(zb_manual_due(&left, 0) == ZB_MANUAL_SEND && left.target_on);
+    zb_manual_sent(&left, 0);
+    CHECK(zb_manual_due(&left, 450) == ZB_MANUAL_READ);
+    zb_manual_read_sent(&left, 41, 450);
+    zb_manual_begin(&left, 2, 500, 6500, true, false, true, false);
+    CHECK(zb_manual_due(&left, 500) == ZB_MANUAL_SEND && !left.target_on);
+    CHECK(zb_manual_due(&right, 500) == ZB_MANUAL_SEND && right.target_on);
+    zb_manual_sent(&left, 500);
+    zb_manual_read_sent(&left, 42, 950);
+    zb_manual_feedback(&left, 41, false, 960);
+    CHECK(left.status == ZB_MANUAL_SENT);
+    zb_manual_feedback(&left, 42, true, 970);
+    CHECK(left.status == ZB_MANUAL_SENT);
+    CHECK(zb_manual_due(&left, 2000) == ZB_MANUAL_SEND);
+    zb_manual_sent(&left, 2000);
+    zb_manual_read_sent(&left, 43, 2450);
+    CHECK(zb_manual_due(&left, 3500) == ZB_MANUAL_SEND);
+    zb_manual_sent(&left, 3500);
+    zb_manual_read_sent(&left, 44, 3950);
+    CHECK(zb_manual_due(&left, 5000) == ZB_MANUAL_WAIT);
+    CHECK(zb_manual_due(&left, 6500) == ZB_MANUAL_WAIT);
+    CHECK(left.status == ZB_MANUAL_UNCONFIRMED);
+    zb_manual_feedback(&left, 44, false, 6501);
+    CHECK(left.status == ZB_MANUAL_UNCONFIRMED);
+}
+
+static void test_manual_unknown_double_press_waits_for_matching_read(void)
+{
+    zb_manual_control_t control = {0};
+    zb_manual_begin(&control, 1, 0, 6000, true, false, false, false);
+    CHECK(zb_manual_due(&control, 0) == ZB_MANUAL_READ);
+    zb_manual_read_sent(&control, 20, 0);
+    zb_manual_begin(&control, 2, 300, 6300, true, false, false, false);
+    CHECK(zb_manual_due(&control, 300) == ZB_MANUAL_READ);
+    zb_manual_read_sent(&control, 21, 300);
+    zb_manual_feedback(&control, 20, false, 301);
+    CHECK(!control.target_known);
+    zb_manual_feedback(&control, 21, true, 302);
+    CHECK(control.target_known && control.target_on);
+    CHECK(zb_manual_due(&control, 302) == ZB_MANUAL_SEND);
+    zb_manual_sent(&control, 302);
+    zb_manual_read_sent(&control, 22, 752);
+    zb_manual_feedback(&control, 22, true, 755);
+    CHECK(control.status == ZB_MANUAL_CONFIRMED);
+}
+
 static void test_rf433_long_press_is_one_bounded_event(void)
 {
     rf433_gesture_state_t state;
@@ -715,6 +785,9 @@ void app_main(void)
     RUN(test_rf433_single_click_waits_for_double_window);
     RUN(test_rf433_double_click_suppresses_first_click);
     RUN(test_rf433_long_press_is_one_bounded_event);
+    RUN(test_rf433_single_press_mode_emits_two_independent_presses);
+    RUN(test_manual_replacement_keeps_other_endpoints_and_bounds_retries);
+    RUN(test_manual_unknown_double_press_waits_for_matching_read);
     RUN(test_ir_manual_scene_and_scheduler_safety_policy);
     RUN(test_ir_learning_ignores_interleaved_partial_frames);
     RUN(test_rainmaker_control_policy);

@@ -61,6 +61,17 @@ bool device_state_update(device_state_store_t *store, uint32_t id, device_comman
     return true;
 }
 
+void device_state_set_endpoints(device_state_store_t *store, uint32_t id,
+                                const device_command_endpoint_t *endpoints, uint8_t count)
+{
+    if (!store || !store->records || !store->capacity || !id ||
+        !endpoints || count > DEVICE_COMMAND_MAX_ENDPOINTS) return;
+    device_command_result_t *result = &store->records[id % store->capacity];
+    if (result->id != id) return;
+    result->endpoint_count = count;
+    memcpy(result->endpoints, endpoints, count * sizeof(*endpoints));
+}
+
 bool device_state_get(const device_state_store_t *store, uint32_t id, device_command_result_t *out)
 {
     if (!store || !store->records || !id || !out) return false;
@@ -77,6 +88,9 @@ const char *device_command_status_name(device_command_status_t status)
     case DEVICE_COMMAND_SENT: return "SENT";
     case DEVICE_COMMAND_CONFIRMED: return "CONFIRMED";
     case DEVICE_COMMAND_FAILED: return "FAILED";
+    case DEVICE_COMMAND_SUPERSEDED: return "SUPERSEDED";
+    case DEVICE_COMMAND_UNCONFIRMED: return "UNCONFIRMED";
+    case DEVICE_COMMAND_PARTIAL: return "PARTIAL";
     default: return "UNKNOWN";
     }
 }

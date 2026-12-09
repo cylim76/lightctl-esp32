@@ -1299,6 +1299,7 @@ static esp_err_t rf433_status_get(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "last_frame_uptime_ms", status.last_frame_uptime_ms);
     cJSON_AddNumberToObject(root, "last_remote", status.last_remote_index);
     cJSON_AddStringToObject(root, "last_gesture", rf433_gesture_name(status.last_gesture));
+    cJSON_AddNumberToObject(root, "last_toggle_target", status.last_toggle_target);
     cJSON_AddNumberToObject(root, "last_action_id", status.last_action);
     cJSON_AddStringToObject(root, "last_action", rf433_action_name(status.last_action));
     cJSON_AddNumberToObject(root, "last_action_uptime_ms", status.last_action_uptime_ms);
@@ -1318,6 +1319,7 @@ static esp_err_t rf433_status_get(httpd_req_t *req)
         cJSON_AddNumberToObject(item, "single_action", profile.actions[RF433_GESTURE_SINGLE]);
         cJSON_AddNumberToObject(item, "double_action", profile.actions[RF433_GESTURE_DOUBLE]);
         cJSON_AddNumberToObject(item, "long_action", profile.actions[RF433_GESTURE_LONG]);
+        cJSON_AddNumberToObject(item, "toggle_target", profile.toggle_target);
         add_rf433_frame_json(item, "signature", &profile.signature, false);
     }
     char *text = cJSON_PrintUnformatted(root);
@@ -1419,13 +1421,20 @@ static esp_err_t rf433_profile_post(httpd_req_t *req)
             cJSON_Delete(json);
             return send_json_error(req, "400 Bad Request", "invalid remote name or action mapping");
         }
+        cJSON *toggle = cJSON_GetObjectItem(json, "toggle_target");
+        if (toggle && (!cJSON_IsNumber(toggle) || toggle->valuedouble != toggle->valueint ||
+                       toggle->valueint < RF433_TOGGLE_DISABLED || toggle->valueint > RF433_TOGGLE_ALL)) {
+            cJSON_Delete(json);
+            return send_json_error(req, "400 Bad Request", "toggle_target must be 0..4");
+        }
+        int toggle_target = toggle ? toggle->valueint : -1;
         if (strcmp(operation->valuestring, "save") == 0) {
             err = rf433_manager_save_candidate((uint8_t)remote_index, name, single_action,
-                                               double_action, long_action);
+                                               double_action, long_action, toggle_target);
             message = "learned remote code and actions saved";
         } else if (strcmp(operation->valuestring, "update") == 0) {
             err = rf433_manager_update_profile((uint8_t)remote_index, name, single_action,
-                                               double_action, long_action);
+                                               double_action, long_action, toggle_target);
         }
     }
     ESP_LOGI(TAG, "RF433 profile %s: remote=%d result=%s",
@@ -1794,7 +1803,10 @@ static esp_err_t switch_post(httpd_req_t *req)
     cJSON *addr = j ? cJSON_GetObjectItem(j, "short") : NULL;
     cJSON *channel = j ? cJSON_GetObjectItem(j, "channel") : NULL;
     cJSON *on = j ? cJSON_GetObjectItem(j, "on") : NULL;
-    if (!cJSON_IsNumber(addr) || !cJSON_IsNumber(channel) || !cJSON_IsBool(on)) {
+    if (!cJSON_IsNumber(addr) || addr->valuedouble != addr->valueint ||
+        addr->valueint < 0 || addr->valueint >= UINT16_MAX ||
+        !cJSON_IsNumber(channel) || channel->valuedouble != channel->valueint ||
+        channel->valueint < 0 || channel->valueint > 2 || !cJSON_IsBool(on)) {
         cJSON_Delete(j);
         return send_json_error(req, "400 Bad Request", "Invalid switch request");
     }
@@ -1846,6 +1858,17 @@ static esp_err_t control_result_get(httpd_req_t *req)
     cJSON_AddBoolToObject(root, "terminal", result.terminal);
     cJSON_AddNumberToObject(root, "actual_state", result.actual_state);
     cJSON_AddStringToObject(root, "detail", result.detail);
+    cJSON *endpoints = cJSON_AddArrayToObject(root, "endpoints");
+    for (uint8_t i = 0; endpoints && i < result.endpoint_count; ++i) {
+        const device_command_endpoint_t *endpoint = &result.endpoints[i];
+        cJSON *item = cJSON_CreateObject();
+        if (!item) break;
+        cJSON_AddItemToArray(endpoints, item);
+        cJSON_AddNumberToObject(item, "short", endpoint->short_addr);
+        cJSON_AddNumberToObject(item, "channel", endpoint->channel);
+        cJSON_AddStringToObject(item, "status", device_command_status_name(endpoint->status));
+        cJSON_AddNumberToObject(item, "actual_state", endpoint->actual_state);
+    }
     char *text = cJSON_PrintUnformatted(root);
     httpd_resp_set_type(req, "application/json");
     err = httpd_resp_sendstr(req, text);

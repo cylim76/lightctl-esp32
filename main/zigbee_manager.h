@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "esp_err.h"
 #include "esp_zigbee_core.h"
+#include "zigbee_manual_control.h"
 
 typedef enum {
     ZB_CHANNEL_UNKNOWN = -1,
@@ -47,6 +48,17 @@ typedef struct {
     int64_t display_age_us;
 } zb_channel_status_t;
 
+typedef struct {
+    uint32_t generation;
+    uint8_t device_index;
+    uint8_t channel;
+    uint8_t endpoint;
+} zb_manual_ticket_t;
+
+esp_err_t zigbee_manager_submit_manual(uint16_t addr, unsigned channel, bool toggle, bool on,
+                                     int64_t deadline_ms, zb_manual_ticket_t *ticket);
+zb_manual_status_t zigbee_manager_manual_status(const zb_manual_ticket_t *ticket,
+                                                bool *target_on, bool *was_sent);
 esp_err_t zigbee_manager_start(void);
 bool zigbee_manager_network_ready(void);
 uint8_t zigbee_manager_channel(void);

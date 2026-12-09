@@ -16,6 +16,7 @@ typedef enum {
 } rf433_gesture_t;
 
 typedef struct {
+    bool single_press;
     bool burst_active;
     bool pending_single;
     uint32_t burst_started_ms;
@@ -36,6 +37,8 @@ typedef struct {
 } rf433_gesture_event_t;
 
 void rf433_gesture_init(rf433_gesture_state_t *state);
+void rf433_gesture_set_single_press(rf433_gesture_state_t *state, uint8_t remote_index,
+                                   bool enabled);
 bool rf433_gesture_accept_frame(rf433_gesture_state_t *state, uint8_t remote_index,
                                 uint32_t now_ms);
 bool rf433_gesture_poll(rf433_gesture_state_t *state, uint32_t now_ms,

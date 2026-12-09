@@ -25,7 +25,7 @@ idf_build_get_property(lightgw_build_stage LIGHTGW_STAGE_NAME)
 
 if(lightgw_build_stage GREATER_EQUAL 2)
     list(APPEND app_sources "zigbee_manager.c" "zigbee_state_cache.c" "zigbee_recovery.c"
-         "zigbee_nvram_migration.c" "zigbee_control_retry.c")
+         "zigbee_nvram_migration.c" "zigbee_control_retry.c" "zigbee_manual_control.c")
     list(APPEND app_requires espressif__esp-zigbee-lib)
 endif()
 if(lightgw_build_stage GREATER_EQUAL 4)

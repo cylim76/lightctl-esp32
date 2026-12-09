@@ -13,6 +13,8 @@ esp_err_t device_control_submit_target(schedule_target_t target, const char *sou
                                        uint32_t *command_id);
 esp_err_t device_control_submit_target_state(schedule_target_t target, bool on,
                                              const char *source, uint32_t *command_id);
+esp_err_t device_control_submit_toggle(schedule_target_t target, const char *source,
+                                       uint32_t *command_id);
 esp_err_t device_control_submit_target_repeated(schedule_target_t target, uint8_t repeats,
                                                 const char *source, uint32_t *command_id);
 /* Manual full-state air-conditioner scene. Schedules deliberately cannot call this API. */

@@ -34,6 +34,8 @@ static int64_t s_last_seen_ms[APP_MAX_ZIGBEE_DEVICES];
 static int64_t s_last_state_seen_ms[APP_MAX_ZIGBEE_DEVICES];
 static zigbee_recovery_state_t s_recovery[APP_MAX_ZIGBEE_DEVICES];
 static uint32_t s_control_generation[APP_MAX_ZIGBEE_DEVICES][3];
+static zb_manual_control_t s_manual_controls[APP_MAX_ZIGBEE_DEVICES][3];
+static uint8_t s_manual_endpoints[APP_MAX_ZIGBEE_DEVICES][3];
 static QueueHandle_t s_zigbee_io_queue;
 
 #define ZIGBEE_IO_QUEUE_DEPTH 48
@@ -390,22 +392,102 @@ static bool control_already_confirmed(const zigbee_io_operation_t *operation)
     return confirmed;
 }
 
+static bool control_is_current_locked(const zigbee_io_operation_t *operation)
+{
+    int idx = find_device_by_short(operation->short_addr);
+    if (idx < 0) return false;
+    for (unsigned channel = 0; channel < 3; ++channel) {
+        if (s_devices[idx].endpoints[channel] == operation->endpoint &&
+            s_control_generation[idx][channel] == operation->control_generation) return true;
+    }
+    return false;
+}
+
 static bool control_is_current(const zigbee_io_operation_t *operation)
 {
-    bool current = false;
     xSemaphoreTake(s_devices_lock, portMAX_DELAY);
-    int idx = find_device_by_short(operation->short_addr);
-    if (idx >= 0) {
-        for (int channel = 0; channel < 3; ++channel) {
-            if (s_devices[idx].endpoints[channel] == operation->endpoint &&
-                s_control_generation[idx][channel] == operation->control_generation) {
-                current = true;
-                break;
+    bool current = control_is_current_locked(operation);
+    xSemaphoreGive(s_devices_lock);
+    return current;
+}
+
+static uint8_t send_onoff(uint16_t addr, uint8_t endpoint, bool on)
+{
+    esp_zb_zcl_on_off_cmd_t command = {0};
+    command.zcl_basic_cmd.dst_addr_u.addr_short = addr;
+    command.zcl_basic_cmd.dst_endpoint = endpoint;
+    command.zcl_basic_cmd.src_endpoint = APP_GATEWAY_ENDPOINT;
+    command.address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT;
+    command.on_off_cmd_id = on ? ESP_ZB_ZCL_CMD_ON_OFF_ON_ID : ESP_ZB_ZCL_CMD_ON_OFF_OFF_ID;
+    return esp_zb_zcl_on_off_cmd_req(&command);
+}
+
+static bool execute_due_manual(void)
+{
+    unsigned device = APP_MAX_ZIGBEE_DEVICES, channel = 0;
+    int64_t earliest = INT64_MAX;
+    uint32_t generation = 0;
+    xSemaphoreTake(s_devices_lock, portMAX_DELAY);
+    int64_t now = now_ms();
+    for (unsigned i = 0; i < APP_MAX_ZIGBEE_DEVICES; ++i) {
+        if (!s_devices[i].used || !s_devices[i].mapping_confirmed) continue;
+        for (unsigned ch = 0; ch < 3; ++ch) {
+            zb_manual_control_t *control = &s_manual_controls[i][ch];
+            if (s_control_generation[i][ch] != control->generation ||
+                s_devices[i].endpoints[ch] != s_manual_endpoints[i][ch]) continue;
+            if (zb_manual_due(control, now) != ZB_MANUAL_WAIT &&
+                control->due_ms < earliest) {
+                earliest = control->due_ms;
+                generation = control->generation;
+                device = i;
+                channel = ch;
             }
         }
     }
     xSemaphoreGive(s_devices_lock);
-    return current;
+    if (device == APP_MAX_ZIGBEE_DEVICES) return false;
+    if (!esp_zb_lock_acquire(pdMS_TO_TICKS(25))) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        return true;
+    }
+
+    /* SDK callbacks also take the devices lock. Keep this lock order, and
+       recheck the generation and deadline at the point of transmission. */
+    xSemaphoreTake(s_devices_lock, portMAX_DELAY);
+    zb_manual_control_t *control = &s_manual_controls[device][channel];
+    uint8_t endpoint = s_devices[device].endpoints[channel];
+    uint16_t addr = s_devices[device].short_addr;
+    now = now_ms();
+    if (s_network_ready && addr != UINT16_MAX && endpoint &&
+        endpoint == s_manual_endpoints[device][channel] &&
+        s_devices[device].mapping_confirmed &&
+        generation == control->generation && generation == s_control_generation[device][channel]) {
+        switch (zb_manual_due(control, now)) {
+        case ZB_MANUAL_SEND: {
+            uint8_t tsn = send_onoff(addr, endpoint, control->target_on);
+            zb_manual_sent(control, now);
+            ESP_LOGI(TAG, "Manual TX tsn=%u short=0x%04x ep=%u gen=%lu value=%s attempt=%u",
+                     tsn, addr, endpoint, (unsigned long)generation,
+                     control->target_on ? "ON" : "OFF", control->transmissions);
+            break;
+        }
+        case ZB_MANUAL_READ: {
+            zb_state_cache_begin_read(&s_state_cache, addr, endpoint, now);
+            uint8_t tsn = send_read(addr, endpoint, ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
+                                    ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
+            zb_manual_read_sent(control, tsn, now);
+            break;
+        }
+        case ZB_MANUAL_WAIT:
+            break;
+        }
+    } else if (generation == control->generation &&
+               generation == s_control_generation[device][channel]) {
+        control->status = ZB_MANUAL_UNCONFIRMED;
+    }
+    xSemaphoreGive(s_devices_lock);
+    esp_zb_lock_release();
+    return true;
 }
 
 static void execute_io_operation(const zigbee_io_operation_t *operation)
@@ -444,14 +526,15 @@ static void execute_io_operation(const zigbee_io_operation_t *operation)
         return;
     }
 
-    esp_zb_zcl_on_off_cmd_t command = {0};
-    command.zcl_basic_cmd.dst_addr_u.addr_short = operation->short_addr;
-    command.zcl_basic_cmd.dst_endpoint = operation->endpoint;
-    command.zcl_basic_cmd.src_endpoint = APP_GATEWAY_ENDPOINT;
-    command.address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT;
-    command.on_off_cmd_id = operation->requested_on ? ESP_ZB_ZCL_CMD_ON_OFF_ON_ID : ESP_ZB_ZCL_CMD_ON_OFF_OFF_ID;
     esp_zb_lock_acquire(portMAX_DELAY);
-    uint8_t tsn = esp_zb_zcl_on_off_cmd_req(&command);
+    xSemaphoreTake(s_devices_lock, portMAX_DELAY);
+    if (!control_is_current_locked(operation)) {
+        xSemaphoreGive(s_devices_lock);
+        esp_zb_lock_release();
+        return;
+    }
+    uint8_t tsn = send_onoff(operation->short_addr, operation->endpoint, operation->requested_on);
+    xSemaphoreGive(s_devices_lock);
     esp_zb_lock_release();
     ESP_LOGI(TAG, "Control TX tsn=%u short=0x%04x endpoint=%u value=%s attempt=%u/%u",
              tsn, operation->short_addr, operation->endpoint,
@@ -514,6 +597,7 @@ static void zigbee_io_task(void *arg)
     int64_t next_poll_ms = now_ms() + APP_ZIGBEE_STATE_POLL_MS;
     int64_t next_recovery_check_ms = now_ms();
     for (;;) {
+        if (execute_due_manual()) continue;
         zigbee_io_operation_t incoming;
         while (pending_count < ZIGBEE_IO_PENDING_CAPACITY &&
                xQueueReceive(s_zigbee_io_queue, &incoming, 0) == pdTRUE) {
@@ -527,6 +611,15 @@ static void zigbee_io_task(void *arg)
         if (s_network_ready && now >= next_poll_ms) {
             queue_background_poll();
             next_poll_ms = now + APP_ZIGBEE_STATE_POLL_MS;
+        }
+        if (execute_due_manual()) continue;
+        for (size_t i = 0; i < pending_count;) {
+            const zigbee_io_operation_t *operation = &s_pending_operations[i];
+            if (operation->type == ZIGBEE_IO_CONTROL && !control_is_current(operation)) {
+                s_pending_operations[i] = s_pending_operations[--pending_count];
+            } else {
+                ++i;
+            }
         }
         size_t due_index = SIZE_MAX;
         int64_t earliest = INT64_MAX;
@@ -740,6 +833,23 @@ static void update_onoff(uint16_t addr, uint8_t endpoint, bool on, int8_t rssi)
              addr, endpoint, on ? "ON" : "OFF", rssi, mapped ? "yes" : "no");
 }
 
+static void confirm_manual_read(uint16_t addr, uint8_t endpoint, uint8_t tsn, bool on)
+{
+    xSemaphoreTake(s_devices_lock, portMAX_DELAY);
+    int idx = find_device_by_short(addr);
+    if (idx >= 0) {
+        for (unsigned ch = 0; ch < 3; ++ch) {
+            zb_manual_control_t *control = &s_manual_controls[idx][ch];
+            if (endpoint == s_devices[idx].endpoints[ch] &&
+                endpoint == s_manual_endpoints[idx][ch] &&
+                control->generation == s_control_generation[idx][ch]) {
+                zb_manual_feedback(control, tsn, on, now_ms());
+            }
+        }
+    }
+    xSemaphoreGive(s_devices_lock);
+}
+
 static void handle_read_response(const esp_zb_zcl_cmd_read_attr_resp_message_t *msg)
 {
     if (!msg) return;
@@ -757,8 +867,11 @@ static void handle_read_response(const esp_zb_zcl_cmd_read_attr_resp_message_t *
             continue;
         }
         if (msg->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF && v->attribute.id == ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID) {
+            bool on = *(uint8_t *)v->attribute.data.value != 0;
             update_onoff(msg->info.src_address.u.short_addr, msg->info.src_endpoint,
-                         *(uint8_t *)v->attribute.data.value != 0, msg->info.header.rssi);
+                         on, msg->info.header.rssi);
+            confirm_manual_read(msg->info.src_address.u.short_addr, msg->info.src_endpoint,
+                                msg->info.header.tsn, on);
         } else if (msg->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_BASIC && v->attribute.id == ESP_ZB_ZCL_ATTR_BASIC_MODEL_IDENTIFIER_ID) {
             uint8_t *zcl = v->attribute.data.value;
             size_t len = zcl[0] < 32 ? zcl[0] : 32;
@@ -1122,40 +1235,105 @@ esp_err_t zigbee_manager_confirm_mapping(uint16_t short_addr, const uint8_t endp
 #endif
 }
 
+esp_err_t zigbee_manager_submit_manual(uint16_t addr, unsigned channel, bool toggle, bool on,
+                                     int64_t deadline_ms, zb_manual_ticket_t *ticket)
+{
+    if (!s_network_ready || channel > 2 || !ticket) return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(s_devices_lock, portMAX_DELAY);
+    int idx = find_device_by_short(addr);
+    if (idx < 0 || !s_devices[idx].supported || !s_devices[idx].mapping_confirmed ||
+        !s_devices[idx].endpoints[channel]) {
+        xSemaphoreGive(s_devices_lock);
+        return ESP_ERR_NOT_FOUND;
+    }
+    int64_t now = now_ms();
+    if (now >= deadline_ms) {
+        xSemaphoreGive(s_devices_lock);
+        return ESP_ERR_TIMEOUT;
+    }
+    uint8_t ep = s_devices[idx].endpoints[channel];
+    zb_manual_control_t *control = &s_manual_controls[idx][channel];
+    if (control->generation != s_control_generation[idx][channel] ||
+        ep != s_manual_endpoints[idx][channel]) memset(control, 0, sizeof(*control));
+    uint32_t generation = ++s_control_generation[idx][channel];
+    if (!generation) generation = ++s_control_generation[idx][channel];
+    zb_state_cache_entry_t cached;
+    bool known = zb_state_cache_get(&s_state_cache, addr, ep, now, &cached) && cached.valid;
+    if (known && toggle && control->transmissions && cached.updated_ms < control->sent_ms) known = false;
+    zb_manual_begin(control, generation, now, deadline_ms, toggle, on,
+                    known, known && cached.value == ZB_CACHE_ON);
+    s_manual_endpoints[idx][channel] = ep;
+    *ticket = (zb_manual_ticket_t){
+        .generation = generation, .device_index = idx, .channel = channel, .endpoint = ep,
+    };
+    xSemaphoreGive(s_devices_lock);
+    return ESP_OK;
+}
+
+zb_manual_status_t zigbee_manager_manual_status(const zb_manual_ticket_t *ticket,
+                                                bool *target_on, bool *was_sent)
+{
+    if (!ticket || ticket->device_index >= APP_MAX_ZIGBEE_DEVICES || ticket->channel > 2)
+        return ZB_MANUAL_UNCONFIRMED;
+    unsigned i = ticket->device_index, ch = ticket->channel;
+    xSemaphoreTake(s_devices_lock, portMAX_DELAY);
+    zb_manual_control_t *control = &s_manual_controls[i][ch];
+    zb_manual_status_t status = ZB_MANUAL_SUPERSEDED;
+    if (ticket->generation == s_control_generation[i][ch] &&
+        ticket->generation == control->generation &&
+        ticket->endpoint == s_devices[i].endpoints[ch]) {
+        zb_manual_due(control, now_ms());
+        status = control->status;
+        if (target_on) *target_on = control->target_on;
+        if (was_sent) *was_sent = control->transmissions != 0;
+    }
+    xSemaphoreGive(s_devices_lock);
+    return status;
+}
+
 esp_err_t zigbee_manager_set_channel(uint16_t addr, unsigned channel, bool on)
 {
     if (!s_network_ready || channel > 2) return ESP_ERR_INVALID_ARG;
     uint8_t ep = 0;
-    uint32_t generation = 0;
     esp_zb_ieee_addr_t ieee = {0};
     xSemaphoreTake(s_devices_lock, portMAX_DELAY);
     int idx = find_device_by_short(addr);
     if (idx >= 0 && s_devices[idx].supported && s_devices[idx].mapping_confirmed) {
         memcpy(ieee, s_devices[idx].ieee_addr, sizeof(ieee));
         ep = s_devices[idx].endpoints[channel];
-        generation = ++s_control_generation[idx][channel];
-        if (generation == 0) generation = ++s_control_generation[idx][channel];
-        s_devices[idx].state[channel] = ZB_CHANNEL_UNKNOWN;
     }
     xSemaphoreGive(s_devices_lock);
     if (!ep) return ESP_ERR_NOT_FOUND;
+
     addr = resolve_short_address(ieee, addr, "control");
     xSemaphoreTake(s_devices_lock, portMAX_DELAY);
-    zb_state_cache_begin_read(&s_state_cache, addr, ep, now_ms());
-    xSemaphoreGive(s_devices_lock);
+    idx = find_device_by_short(addr);
+    if (idx < 0 || !s_devices[idx].supported || !s_devices[idx].mapping_confirmed ||
+        memcmp(ieee, s_devices[idx].ieee_addr, sizeof(ieee)) ||
+        ep != s_devices[idx].endpoints[channel]) {
+        xSemaphoreGive(s_devices_lock);
+        return ESP_ERR_NOT_FOUND;
+    }
+    uint32_t generation = s_control_generation[idx][channel] + 1;
+    if (!generation) generation = 1;
+    int64_t now = now_ms();
     zigbee_io_operation_t operation = {
         .type = ZIGBEE_IO_CONTROL,
         .short_addr = addr,
         .endpoint = ep,
         .requested_on = on,
-        .attempt = 0,
         .control_generation = generation,
-        .origin_ms = now_ms(),
-        .due_ms = now_ms(),
+        .origin_ms = now,
+        .due_ms = now,
     };
-    ESP_LOGI(TAG, "Control queued short=0x%04x channel=%u endpoint=%u value=%s",
-             addr, channel, ep, on ? "ON" : "OFF");
-    return queue_operation(&operation) ? ESP_OK : ESP_ERR_NO_MEM;
+    bool queued = queue_operation(&operation);
+    if (queued) {
+        s_control_generation[idx][channel] = generation;
+        s_devices[idx].state[channel] = ZB_CHANNEL_UNKNOWN;
+        zb_state_cache_begin_read(&s_state_cache, addr, ep, now);
+    }
+    xSemaphoreGive(s_devices_lock);
+    return queued ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 size_t zigbee_manager_snapshot(zb_device_snapshot_t *out, size_t capacity)
