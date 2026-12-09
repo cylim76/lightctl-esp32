@@ -1,0 +1,224 @@
+{
+  "format": "lightctl-lg-ac-ir-samples",
+  "version": 1,
+  "capture_date": "2026-12-09",
+  "capture_method": "ESP32-C6 GPIO19, active-low demodulated receiver",
+  "carrier_hz_estimated": 38000,
+  "carrier_measured": false,
+  "samples": [
+    {
+      "sequence": 7,
+      "board_start_us": 234855375,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8859, 4166, 512, 1607, 461, 530, 510, 546, 487, 580, 461, 1571, 510, 572, 461, 580, 482, 519, 530, 518, 511, 554, 505, 520, 510, 572, 461, 1571, 510, 556, 485, 531, 511, 530, 510, 1579, 486, 573, 461, 1562, 510, 579, 463, 572, 461, 530, 511, 547, 485, 556, 486, 530, 510, 548, 485, 1581, 484, 547, 486],
+      "received_at": "2026-12-09T19:17:31+08:00",
+      "button": "temp_up",
+      "protocol": "LG28",
+      "decoded_hex": "0x8808A02",
+      "checksum_valid": true,
+      "decoded_state": {
+        "mode": "cool",
+        "temperature_c": 25,
+        "fan_code": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "board_start_us": 236302174,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8881, 4166, 512, 1583, 485, 531, 509, 572, 461, 557, 484, 1571, 510, 547, 486, 557, 504, 519, 530, 519, 510, 556, 505, 519, 510, 547, 486, 1571, 510, 579, 462, 532, 509, 531, 510, 1604, 461, 573, 460, 1563, 510, 1597, 484, 581, 480, 519, 510, 580, 461, 530, 511, 546, 487, 547, 485, 1598, 484, 1581, 484],
+      "received_at": "2026-12-09T19:17:32+08:00",
+      "button": "temp_up",
+      "protocol": "LG28",
+      "decoded_hex": "0x8808B03",
+      "checksum_valid": true,
+      "decoded_state": {
+        "mode": "cool",
+        "temperature_c": 26,
+        "fan_code": 0
+      }
+    },
+    {
+      "sequence": 17,
+      "board_start_us": 505235500,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8883, 4155, 512, 1542, 510, 557, 484, 572, 461, 573, 460, 1563, 510, 573, 459, 575, 459, 531, 530, 520, 509, 557, 504, 519, 510, 580, 480, 1553, 509, 1595, 486, 549, 484, 531, 510, 1588, 486, 530, 510, 1596, 486, 530, 511, 571, 461, 1596, 485, 532, 509, 531, 510, 1579, 486, 581, 461, 1562, 510, 573, 460],
+      "received_at": "2026-12-09T19:22:01+08:00",
+      "button": "temp_up",
+      "protocol": "LG28",
+      "decoded_hex": "0x880CA4A",
+      "checksum_valid": true,
+      "decoded_state": {
+        "mode": "heat",
+        "temperature_c": 25,
+        "fan_code": 4
+      }
+    },
+    {
+      "sequence": 18,
+      "board_start_us": 508081940,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8858, 4152, 511, 1542, 510, 556, 485, 547, 486, 548, 485, 1580, 485, 547, 486, 557, 484, 531, 510, 531, 510, 547, 485, 556, 485, 548, 486, 1588, 485, 1588, 485, 557, 484, 547, 485, 1589, 486, 530, 510, 1581, 484, 1581, 485, 547, 485, 1596, 486, 556, 485, 532, 509, 1604, 484, 557, 485, 1571, 510, 1588, 485],
+      "received_at": "2026-12-09T19:22:04+08:00",
+      "button": "temp_up",
+      "protocol": "LG28",
+      "decoded_hex": "0x880CB4B",
+      "checksum_valid": true,
+      "decoded_state": {
+        "mode": "heat",
+        "temperature_c": 26,
+        "fan_code": 4
+      }
+    },
+    {
+      "sequence": 27,
+      "board_start_us": 657604927,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8856, 4163, 459, 1602, 512, 529, 460, 588, 512, 529, 460, 1621, 513, 545, 487, 555, 485, 531, 511, 529, 460, 589, 512, 529, 460, 589, 512, 1561, 512, 1579, 486, 546, 487, 546, 487, 1587, 486, 547, 485, 1604, 485, 1589, 434, 590, 511, 1578, 512, 527, 511, 1581, 486, 1595, 487, 1578, 487, 547, 434, 588, 513],
+      "received_at": "2026-12-09T19:24:34+08:00",
+      "button": "fan_speed",
+      "remote_display_fan": "自然风",
+      "protocol": "LG28",
+      "decoded_hex": "0x880CB5C",
+      "checksum_valid": true,
+      "decoded_state": {
+        "mode": "heat",
+        "temperature_c": 26,
+        "fan_code": 5
+      }
+    },
+    {
+      "sequence": 28,
+      "board_start_us": 660618993,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8884, 4164, 508, 1545, 510, 557, 433, 590, 510, 557, 484, 1571, 510, 548, 485, 548, 485, 557, 484, 531, 510, 548, 476, 548, 510, 531, 509, 1606, 484, 1563, 511, 530, 510, 548, 485, 1589, 484, 557, 484, 1563, 510, 1581, 485, 549, 432, 591, 499, 549, 510, 531, 510, 557, 484, 1588, 485, 1581, 485, 1581, 433],
+      "received_at": "2026-12-09T19:24:37+08:00",
+      "button": "fan_speed",
+      "remote_display_fan": "小风",
+      "protocol": "LG28",
+      "decoded_hex": "0x880CB07",
+      "checksum_valid": true,
+      "decoded_state": {
+        "mode": "heat",
+        "temperature_c": 26,
+        "fan_code": 0
+      }
+    },
+    {
+      "sequence": 29,
+      "board_start_us": 664124631,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8883, 4155, 482, 1572, 510, 556, 485, 547, 485, 550, 484, 1562, 511, 556, 485, 548, 485, 556, 485, 531, 509, 557, 484, 531, 510, 548, 485, 1605, 485, 1597, 484, 556, 484, 549, 484, 1581, 485, 548, 484, 1590, 485, 1563, 510, 548, 484, 557, 484, 1563, 510, 549, 484, 1582, 484, 530, 511, 556, 484, 1582, 485],
+      "received_at": "2026-12-09T19:24:40+08:00",
+      "button": "fan_speed",
+      "remote_display_fan": "中风",
+      "protocol": "LG28",
+      "decoded_hex": "0x880CB29",
+      "checksum_valid": true,
+      "decoded_state": {
+        "mode": "heat",
+        "temperature_c": 26,
+        "fan_code": 2
+      }
+    },
+    {
+      "sequence": 30,
+      "board_start_us": 887433365,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8885, 4166, 514, 1581, 486, 528, 512, 546, 488, 554, 488, 1568, 512, 528, 513, 546, 486, 547, 487, 554, 435, 588, 512, 556, 434, 1620, 513, 554, 487, 546, 487, 546, 487, 545, 488, 546, 487, 554, 486, 546, 487, 555, 486, 1587, 487, 546, 488, 553, 487, 555, 434, 1620, 513, 546, 487, 546, 487, 1595, 487],
+      "received_at": "2026-12-09T19:28:23+08:00",
+      "button": "jet_mode",
+      "remote_mode_before": "heat",
+      "remote_display_after": {
+        "temperature": "PO",
+        "fan": "full_bars"
+      },
+      "protocol": "LG28",
+      "decoded_hex": "0x8810089",
+      "checksum_valid": true,
+      "frame_type": "jet_command"
+    },
+    {
+      "sequence": 37,
+      "board_start_us": 927433737,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8806, 4190, 461, 1636, 482, 575, 432, 595, 454, 609, 431, 1625, 486, 548, 453, 589, 455, 576, 484, 557, 484, 565, 482, 584, 458, 1606, 458, 583, 483, 552, 455, 608, 433, 576, 457, 578, 456, 584, 457, 577, 456, 582, 485, 1581, 483, 558, 456, 610, 460, 565, 483, 1596, 457, 602, 433, 584, 483, 1582, 481],
+      "received_at": "2026-12-09T19:29:03+08:00",
+      "button": "jet_mode",
+      "remote_mode_before": "heat",
+      "remote_display_after": {
+        "temperature": "PO",
+        "fan": "full_bars"
+      },
+      "protocol": "LG28",
+      "decoded_hex": "0x8810089",
+      "checksum_valid": true,
+      "frame_type": "jet_command"
+    },
+    {
+      "sequence": 41,
+      "board_start_us": 1206674987,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8852, 4186, 504, 1596, 486, 555, 485, 556, 485, 548, 485, 1588, 487, 554, 486, 547, 461, 580, 484, 548, 487, 554, 487, 546, 488, 562, 486, 1595, 460, 572, 487, 546, 461, 580, 488, 1565, 507, 564, 513, 1538, 481, 573, 487, 554, 488, 553, 461, 588, 485, 556, 486, 555, 485, 547, 485, 1597, 460, 581, 487],
+      "received_at": "2026-12-09T19:33:43+08:00",
+      "protocol": "LG28",
+      "checksum_valid": true,
+      "button": "temp_down",
+      "button_attribution": "inferred_from_decreasing_setpoints_while_preparing_cool_jet",
+      "decoded_hex": "0x8808A02",
+      "decoded_state": {
+        "mode": "cool",
+        "temperature_c": 25,
+        "fan_code": 0
+      }
+    },
+    {
+      "sequence": 42,
+      "board_start_us": 1207110848,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8809, 4161, 515, 1580, 488, 545, 487, 554, 460, 573, 484, 1589, 460, 581, 488, 545, 485, 548, 487, 554, 486, 546, 486, 549, 460, 580, 487, 1602, 486, 547, 461, 579, 485, 557, 470, 1592, 506, 547, 486, 563, 484, 1597, 484, 548, 460, 573, 461, 581, 486, 548, 483, 555, 488, 554, 486, 555, 487, 1586, 486],
+      "received_at": "2026-12-09T19:33:43+08:00",
+      "protocol": "LG28",
+      "checksum_valid": true,
+      "button": "temp_down",
+      "button_attribution": "inferred_from_decreasing_setpoints_while_preparing_cool_jet",
+      "decoded_hex": "0x8808901",
+      "decoded_state": {
+        "mode": "cool",
+        "temperature_c": 24,
+        "fan_code": 0
+      }
+    },
+    {
+      "sequence": 43,
+      "board_start_us": 1219408909,
+      "mark_level": 0,
+      "time_unit": "us",
+      "durations_us": [8880, 4164, 515, 1579, 489, 529, 511, 571, 463, 554, 486, 1571, 511, 529, 512, 547, 486, 544, 488, 579, 410, 590, 511, 579, 410, 1622, 510, 554, 488, 544, 489, 571, 463, 544, 488, 545, 488, 552, 488, 545, 489, 552, 488, 1587, 487, 544, 489, 554, 486, 554, 456, 1602, 511, 545, 487, 545, 490, 1619, 461],
+      "received_at": "2026-12-09T19:33:55+08:00",
+      "protocol": "LG28",
+      "checksum_valid": true,
+      "button": "jet_mode",
+      "remote_mode_before": "cool",
+      "remote_display_after": {
+        "mode": "cool",
+        "temperature": "PO",
+        "fan": "full_bars",
+        "fan_bars": 4
+      },
+      "decoded_hex": "0x8810089",
+      "frame_type": "jet_command"
+    }
+  ]
+}
