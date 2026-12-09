@@ -39,13 +39,13 @@ input,select{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #344363;
 </section>
 
 <section id="provision" class="card" hidden>
- <h2>Wi-Fi 配置</h2><p>输入办公室 Wi-Fi、设备名称和管理凭据。保存后设备会重启并关闭临时配置热点。</p>
+ <h2>Wi-Fi 配置</h2><p>输入 2.4 GHz Wi-Fi。网关拿到 IP 后才会保存并重启；试连失败时可重新输入。</p>
  <label>Wi-Fi SSID<input id="ssid" maxlength="32"></label>
  <label>Wi-Fi 密码<input id="wifiPass" type="password" maxlength="64"></label>
- <label>设备名称 / mDNS 主机名<input id="deviceName" value="lightgw" maxlength="32" pattern="[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"><small class="muted">仅小写字母、数字和连字符，例如 lightgw-office1</small></label>
+ <div id="provisionIdentity"><label>设备名称 / mDNS 主机名<input id="deviceName" value="lightgw" maxlength="32" pattern="[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"><small class="muted">仅小写字母、数字和连字符，例如 lightgw-office1</small></label>
  <label>管理用户名<input id="adminUser" value="admin" maxlength="32"></label>
- <label>管理密码<input id="adminPass" type="password" minlength="12" maxlength="64"></label>
- <button onclick="provision()">保存并重启</button>
+ <label>管理密码<input id="adminPass" type="password" minlength="12" maxlength="64"></label></div>
+ <button id="provisionSubmit" onclick="provision()">试连并保存</button>
  <p class="muted">若串口明确报告 NVS 无法初始化，固件不会自动擦除。只有确认数据无法恢复时才使用下面的破坏性恢复。</p>
  <button class="danger" onclick="factoryReset()">恢复出厂设置（需输入确认文本）</button>
 </section>
@@ -240,6 +240,7 @@ async function refresh(){
  try{
   let s=await api(firstSchedule?'/api/status':'/api/status?compact=1');
   $('provision').hidden=!s.provisioning;$('dashboard').hidden=s.provisioning;
+  $('provisionIdentity').hidden=!!s.admin_configured;
   if(s.provisioning&&!provisionNameSet){$('deviceName').value=s.device_name||'lightgw';provisionNameSet=true}
   if(s.provisioning)return;
   currentStage=s.stage;
@@ -256,14 +257,23 @@ async function refresh(){
   if(firstSchedule){maxSchedulesPerTarget=s.max_schedules_per_target||8;$('timezone').value=s.timezone||'CST-8';loadScheduleCards(s.schedules||[]);firstSchedule=false}
  }catch(e){toast(e.message,true)}finally{pollRequestBusy=false;statusRefreshBusy=false}
 }
-async function provision(){try{await api('/api/provision',{ssid:$('ssid').value,password:$('wifiPass').value,device_name:$('deviceName').value,admin_user:$('adminUser').value,admin_password:$('adminPass').value});toast('已保存，设备正在重启')}catch(e){toast(e.message,true)}}
+async function provision(){
+ const button=$('provisionSubmit');
+ if(button.disabled)return;
+ const body={ssid:$('ssid').value,password:$('wifiPass').value};
+ if(!$('provisionIdentity').hidden)Object.assign(body,{device_name:$('deviceName').value,admin_user:$('adminUser').value,admin_password:$('adminPass').value});
+ button.disabled=true;button.textContent='正在试连…';
+ try{await api('/api/provision',body);toast('新 Wi-Fi 已验证并保存，设备正在重启')}
+ catch(e){toast(e.message,true)}
+ finally{button.disabled=false;button.textContent='试连并保存'}
+}
 async function saveDeviceName(){let device_name=$('runtimeDeviceName').value.trim();if(!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(device_name)){toast('设备名称只能包含小写字母、数字和连字符，不能以连字符开头或结尾',true);return}if(!confirm(`保存设备名称 ${device_name} 并重启？新 mDNS 地址将是 http://${device_name}.local`))return;try{await api('/api/settings/device-name',{device_name});toast('设备名称已保存，正在重启；稍后使用新名称或当前 IP 访问')}catch(e){toast(e.message,true)}}
 async function changeAdminPassword(){let current_password=$('currentAdminPassword').value,new_password=$('newAdminPassword').value,confirm_password=$('confirmAdminPassword').value;if(new_password.length<12||new_password!==confirm_password){toast('新密码至少 12 位，且两次输入必须一致',true);return}if(!confirm('确认修改管理员密码？设备将重启并清除当前登录会话。'))return;try{await api('/api/settings/admin-password',{current_password,new_password});$('currentAdminPassword').value=$('newAdminPassword').value=$('confirmAdminPassword').value='';toast('密码已修改，设备正在重启；请使用新密码登录')}catch(e){$('currentAdminPassword').value='';toast(e.message,true)}}
 async function refreshLocalApi(){try{let j=await api('/api/local-api/info');$('localApiInfo').textContent=`API 版本：v${j.api_version}\n状态：${j.enabled?'已启用':'未启用'}\n认证：独立机器人密钥\n存储：ESP32 只保存密钥摘要`}catch(e){$('localApiInfo').textContent=`读取失败：${e.message}`}}
 async function rotateLocalApiToken(){if(!confirm('生成新密钥后，旧密钥会立即失效。继续吗？'))return;try{let j=await api('/api/local-api/token',{action:'rotate'});$('localApiTokenOutput').value=j.token||'';await refreshLocalApi();toast('新密钥已生成，请立即复制到机器人配置中')}catch(e){toast(e.message,true)}}
 async function revokeLocalApiToken(){if(!confirm('停用后，小智机器人将不能控制网关。继续吗？'))return;try{await api('/api/local-api/token',{action:'revoke'});$('localApiTokenOutput').value='';await refreshLocalApi();toast('局域网设备控制 API 已停用')}catch(e){toast(e.message,true)}}
 async function copyLocalApiToken(){let input=$('localApiTokenOutput');if(!input.value){toast('当前页面没有可复制的密钥，请先生成新密钥',true);return}try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(input.value);else{input.select();if(!document.execCommand('copy'))throw Error('copy failed');input.setSelectionRange(0,0)}toast('API 密钥已复制')}catch(e){toast('无法自动复制，请长按输入框手动复制',true)}}
-async function reconfigureWifi(){if(!confirm('确认清除当前 Wi-Fi 凭据并重启到临时配置热点？默认热点密码为 admin123。'))return;try{await api('/api/wifi/reconfigure',{confirm:'RECONFIGURE'});toast('设备将重启到临时配置热点')}catch(e){toast(e.message,true)}}
+async function reconfigureWifi(){if(!confirm('开启临时配置热点？当前 Wi-Fi 设置会保留。请连接 LightGW- 热点（默认密码 admin123），打开 http://192.168.4.1。'))return;try{await api('/api/wifi/reconfigure',{confirm:'RECONFIGURE'});toast('请连接 LightGW- 临时热点并打开 192.168.4.1')}catch(e){toast(e.message,true)}}
 async function factoryReset(){let value=prompt('危险操作：将永久擦除所有用户配置、Zigbee 网络和红外码。若确认，请完整输入 ERASE_ALL_USER_DATA');if(value!=='ERASE_ALL_USER_DATA'){toast('未执行恢复出厂设置',true);return}try{await api('/api/storage/factory-reset',{confirm:value});toast('用户数据已擦除，设备正在重启')}catch(e){toast(e.message,true)}}
 function exportBackup(){if(!confirm('仅在可信本地网络中下载配置备份。继续导出？'))return;window.location.href='/api/backup/export'}
 async function validateBackup(){let file=$('backupFile').files[0];backupToken='';$('backupCommitButton').disabled=true;if(!file){toast('请选择 JSON 备份文件',true);return}if(file.size<1||file.size>49152){toast('备份文件必须小于或等于 48 KiB',true);return}if(!confirm('确认在可信本地网络中上传此备份进行只读验证？验证阶段不会改写配置。'))return;$('backupStatus').textContent='正在验证格式、兼容性、范围和 SHA-256…';try{let r=await fetch('/api/backup/import/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:file});let j;try{j=await r.json()}catch{j={error:await r.text()}}if(!r.ok)throw Error(j.error||r.statusText);backupToken=j.token;$('backupCommitButton').disabled=false;$('backupStatus').textContent=`验证通过，尚未写入\n定时任务：${j.schedules}\n红外配置：${j.ir_codes}\n扩展配置段：${j.extension_sections}\n跳过段：${j.skipped_sections}\nZigbee：${j.requires_zigbee_repair?'必须重新配对/发现/确认端点':'—'}\n${j.message}`;toast('备份验证通过，请再次确认后恢复')}catch(e){$('backupStatus').textContent=`验证失败：${e.message}\n原配置未改变`;toast(e.message,true)}}

@@ -13,6 +13,11 @@
 #include "nvs.h"
 #include "storage_manager.h"
 
+typedef struct {
+    char ssid[33];
+    char password[65];
+} wifi_credentials_t;
+
 static const char *TAG = "settings";
 static app_settings_t s_cfg;
 static SemaphoreHandle_t s_cfg_lock;
@@ -116,8 +121,17 @@ esp_err_t settings_init(void)
     if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
     if (err != ESP_OK) return err;
 
-    load_str(nvs, "wifi_ssid", s_cfg.wifi_ssid, sizeof(s_cfg.wifi_ssid));
-    load_str(nvs, "wifi_pass", s_cfg.wifi_password, sizeof(s_cfg.wifi_password));
+    wifi_credentials_t wifi = {0};
+    size_t wifi_size = sizeof(wifi);
+    esp_err_t wifi_err = nvs_get_blob(nvs, "wifi_cfg", &wifi, &wifi_size);
+    if (wifi_err == ESP_OK && wifi_size == sizeof(wifi) &&
+        wifi.ssid[32] == '\0' && wifi.password[64] == '\0') {
+        strlcpy(s_cfg.wifi_ssid, wifi.ssid, sizeof(s_cfg.wifi_ssid));
+        strlcpy(s_cfg.wifi_password, wifi.password, sizeof(s_cfg.wifi_password));
+    } else if (wifi_err == ESP_ERR_NVS_NOT_FOUND) {
+        load_str(nvs, "wifi_ssid", s_cfg.wifi_ssid, sizeof(s_cfg.wifi_ssid));
+        load_str(nvs, "wifi_pass", s_cfg.wifi_password, sizeof(s_cfg.wifi_password));
+    }
     load_str(nvs, "device_name", s_cfg.device_name, sizeof(s_cfg.device_name));
     if (!valid_device_name(s_cfg.device_name)) strlcpy(s_cfg.device_name, "lightgw", sizeof(s_cfg.device_name));
     load_str(nvs, "admin_user", s_cfg.admin_user, sizeof(s_cfg.admin_user));
@@ -220,6 +234,10 @@ esp_err_t settings_clear_wifi(void)
     esp_err_t pass_err = nvs_erase_key(nvs, "wifi_pass");
     if (pass_err == ESP_ERR_NVS_NOT_FOUND) pass_err = ESP_OK;
     if (err == ESP_OK) err = pass_err;
+    if (err == ESP_OK) {
+        err = nvs_erase_key(nvs, "wifi_cfg");
+        if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    }
     if (err == ESP_OK) err = nvs_commit(nvs);
     nvs_close(nvs);
     storage_manager_record_write("nvs", "wifi", err, true);
@@ -268,8 +286,11 @@ esp_err_t settings_save_wifi(const char *ssid, const char *password)
     }
     nvs_handle_t nvs;
     ESP_RETURN_ON_ERROR(open_settings_rw(&nvs, "wifi_open"), TAG, "open NVS");
-    esp_err_t err = nvs_set_str(nvs, "wifi_ssid", ssid);
-    if (err == ESP_OK) err = nvs_set_str(nvs, "wifi_pass", password);
+    /* Commit the SSID and password as one record so they cannot become mismatched. */
+    wifi_credentials_t wifi = {0};
+    strlcpy(wifi.ssid, ssid, sizeof(wifi.ssid));
+    strlcpy(wifi.password, password, sizeof(wifi.password));
+    esp_err_t err = nvs_set_blob(nvs, "wifi_cfg", &wifi, sizeof(wifi));
     if (err == ESP_OK) err = nvs_commit(nvs);
     nvs_close(nvs);
     storage_manager_record_write("nvs", "wifi", err, true);

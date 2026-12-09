@@ -16,6 +16,7 @@
 #include "extension_manager.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/sockets.h"
 #include "settings.h"
 #include "storage_manager.h"
 #include "stage_config.h"
@@ -120,9 +121,32 @@ static bool hex_decode_fixed(const char *input, uint8_t *output, size_t output_l
     return true;
 }
 
+static bool is_provisioning_request(httpd_req_t *req)
+{
+    struct sockaddr_storage address = {0};
+    socklen_t length = sizeof(address);
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&address, &length) != 0) {
+        return false;
+    }
+    if (address.ss_family == AF_INET) {
+        return wifi_manager_is_provision_address(((struct sockaddr_in *)&address)->sin_addr.s_addr);
+    }
+#if CONFIG_LWIP_IPV6
+    if (address.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *ipv6 = (const struct sockaddr_in6 *)&address;
+        if (IN6_IS_ADDR_V4MAPPED(&ipv6->sin6_addr)) {
+            uint32_t ipv4;
+            memcpy(&ipv4, &ipv6->sin6_addr.s6_addr[12], sizeof(ipv4));
+            return wifi_manager_is_provision_address(ipv4);
+        }
+    }
+#endif
+    return false;
+}
+
 static bool authorized(httpd_req_t *req)
 {
-    if (wifi_manager_is_provisioning() && !settings_get()->auth_configured) return true;
+    if (!settings_get()->auth_configured && is_provisioning_request(req)) return true;
     int64_t now = esp_timer_get_time();
     size_t length = httpd_req_get_hdr_value_len(req, "Cookie");
     if (!s_auth_session_valid || now >= s_auth_session_expires_us || length < 80 || length > 512) goto denied;
@@ -413,6 +437,7 @@ static esp_err_t status_get(httpd_req_t *req)
     cJSON_AddStringToObject(root, "firmware", LIGHTGW_VERSION);
     cJSON_AddNumberToObject(root, "stage", LIGHTGW_STAGE);
     cJSON_AddBoolToObject(root, "provisioning", wifi_manager_is_provisioning());
+    cJSON_AddBoolToObject(root, "admin_configured", settings_get()->auth_configured);
     cJSON_AddStringToObject(root, "provision_ssid", wifi_manager_provision_ssid());
     cJSON_AddBoolToObject(root, "wifi_connected", wifi_manager_is_connected());
     cJSON_AddStringToObject(root, "ip", ip);
@@ -754,27 +779,48 @@ static esp_err_t factory_reset_post(httpd_req_t *req)
 static esp_err_t provision_post(httpd_req_t *req)
 {
     if (!authorized(req)) return ESP_OK;
-    if (!wifi_manager_is_provisioning()) return send_json_error(req, "403 Forbidden", "Provisioning is closed");
+    if (!is_provisioning_request(req)) return send_json_error(req, "403 Forbidden", "Connect to the provisioning hotspot");
     cJSON *j = receive_json(req);
     cJSON *ssid = j ? cJSON_GetObjectItem(j, "ssid") : NULL;
     cJSON *pass = j ? cJSON_GetObjectItem(j, "password") : NULL;
     cJSON *user = j ? cJSON_GetObjectItem(j, "admin_user") : NULL;
     cJSON *admin = j ? cJSON_GetObjectItem(j, "admin_password") : NULL;
     cJSON *device_name = j ? cJSON_GetObjectItem(j, "device_name") : NULL;
-    if (!cJSON_IsString(ssid) || !cJSON_IsString(pass) || !cJSON_IsString(user) ||
-        !cJSON_IsString(admin) || !cJSON_IsString(device_name)) {
+    bool first_setup = !settings_get()->auth_configured;
+    if (!cJSON_IsString(ssid) || !cJSON_IsString(pass) ||
+        (first_setup && (!cJSON_IsString(user) || !cJSON_IsString(admin) ||
+                         !cJSON_IsString(device_name)))) {
         cJSON_Delete(j);
         return send_json_error(req, "400 Bad Request", "Missing fields");
     }
-    esp_err_t err = settings_save_device_name(device_name->valuestring);
-    if (err == ESP_OK) err = settings_save_admin(user->valuestring, admin->valuestring);
+    esp_err_t err = wifi_manager_test_credentials(ssid->valuestring, pass->valuestring);
+    if (err != ESP_OK) {
+        cJSON_Delete(j);
+        return send_json_error(req, "400 Bad Request",
+                               err == ESP_ERR_INVALID_ARG ?
+                               "请输入有效的 Wi-Fi 名称和至少 8 位密码" :
+                               "试连失败，未保存 Wi-Fi。请检查名称、密码和 2.4 GHz 信号后重试。");
+    }
+    if (first_setup) {
+        err = settings_save_device_name(device_name->valuestring);
+        if (err == ESP_OK) err = settings_save_admin(user->valuestring, admin->valuestring);
+    }
     if (err == ESP_OK) err = settings_save_wifi(ssid->valuestring, pass->valuestring);
     cJSON_Delete(j);
-    if (err != ESP_OK) return send_json_error(req, "400 Bad Request", "Invalid settings (device name: lowercase letters/digits/hyphens; admin password: at least 12 characters)");
+    if (err != ESP_OK) return send_json_error(req, "400 Bad Request",
+                                              "保存失败，请检查设备名称、管理员密码及存储状态。");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"ok\":true,\"restarting\":true}");
     xTaskCreate(restart_task, "restart", 2048, NULL, 3, NULL);
     return ESP_OK;
+}
+
+static void enter_wifi_provisioning_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(350));
+    wifi_manager_enter_provisioning();
+    vTaskDelete(NULL);
 }
 
 static esp_err_t wifi_reconfigure_post(httpd_req_t *req)
@@ -785,12 +831,11 @@ static esp_err_t wifi_reconfigure_post(httpd_req_t *req)
     bool confirmed = cJSON_IsString(confirm) && strcmp(confirm->valuestring, "RECONFIGURE") == 0;
     cJSON_Delete(j);
     if (!confirmed) return send_json_error(req, "400 Bad Request", "Explicit confirmation is required");
-    esp_err_t err = settings_clear_wifi();
-    if (err != ESP_OK) return send_json_error(req, "500 Internal Server Error", esp_err_to_name(err));
-    ESP_LOGW(TAG, "Authenticated Wi-Fi reconfiguration requested; restarting into temporary provisioning AP");
+    if (xTaskCreate(enter_wifi_provisioning_task, "wifi_provision", 3072, NULL, 3, NULL) != pdPASS) {
+        return send_json_error(req, "500 Internal Server Error", "Could not open the provisioning hotspot");
+    }
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_sendstr(req, "{\"ok\":true,\"restarting\":true}");
-    xTaskCreate(restart_task, "restart", 2048, NULL, 3, NULL);
+    httpd_resp_sendstr(req, "{\"ok\":true,\"provisioning\":true}");
     return ESP_OK;
 }
 

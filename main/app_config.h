@@ -24,6 +24,10 @@
 
 #define APP_PROVISION_AP_PREFIX       "LightGW-"
 #define APP_PROVISION_AP_PASSWORD     "admin123"
+/* ESP32-C6-DevKitC-1 BOOT button: GPIO9, active low, sampled after boot. */
+#define APP_PROVISION_BUTTON_GPIO     GPIO_NUM_9
+#define APP_PROVISION_BUTTON_HOLD_MS  3000
+#define APP_PROVISION_TRIAL_MS        15000
 #define APP_AUTH_ITERATIONS           8192
 #define APP_AUTH_LEGACY_ITERATIONS    120000
 #define APP_AUTH_SALT_LEN             16

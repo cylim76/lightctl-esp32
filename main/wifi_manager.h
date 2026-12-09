@@ -2,9 +2,13 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 esp_err_t wifi_manager_start(void);
+esp_err_t wifi_manager_enter_provisioning(void);
+esp_err_t wifi_manager_test_credentials(const char *ssid, const char *password);
+bool wifi_manager_is_provision_address(uint32_t address);
 bool wifi_manager_is_connected(void);
 bool wifi_manager_is_provisioning(void);
 bool wifi_manager_time_is_synced(void);
