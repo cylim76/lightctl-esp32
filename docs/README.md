@@ -1,4 +1,6 @@
-# Documentation index
+# 文档索引
+
+日常接手从 [项目知识索引](INDEX.md) 和 [当前状态](STATUS.md) 开始。下列现有模块文档保留原有路径。
 
 The project documentation is grouped by purpose so the repository root remains focused on source and build entry points.
 

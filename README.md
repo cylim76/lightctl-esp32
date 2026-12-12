@@ -4,6 +4,10 @@
 
 > 安全警告：QBKG25LM 直接连接市电。安装、拆卸和测量必须断电，并由具备资质的电工执行。ESP32 开发板不能与开关的市电端子有任何电气连接；两者只通过 Zigbee 通信。
 
+## 接手开发
+
+从 [当前状态](docs/STATUS.md)、[交接指南](docs/HANDOVER.md) 和 [文档索引](docs/INDEX.md) 开始。Windows 用 `build-stage5.bat` 或 `build-full.bat`；Linux / Codex Cloud 见 [构建与环境](docs/CLOUD_ENVIRONMENT.md)。机器人客户端独立维护在 [xiaozhi-esp32](https://github.com/cylim76/xiaozhi-esp32)，通过局域网控制 API 与网关联动。
+
 ## 可行性结论
 
 - ESP32-C6 集成 2.4 GHz Wi-Fi 与 IEEE 802.15.4，ESP Zigbee SDK 自 0.5.4 起明确加入了 C6 单芯片 Wi-Fi/Zigbee gateway coexist 支持。本工程启用 `CONFIG_ESP_COEX_SW_COEXIST_ENABLE`，Wi-Fi 使用 `WIFI_PS_MIN_MODEM`，并调用 `esp_coex_wifi_i154_enable()`。
@@ -23,7 +27,7 @@
 
 ## 已实现功能
 
-- 首次启动提供临时 WPA2 配置热点，默认密码为 `admin123`；完成 STA 配网后热点关闭。
+- 首次启动提供临时 WPA2 配置热点；完成 STA 配网后热点关闭。
 - 移动端配置页写入 Wi-Fi SSID/密码和至少 12 位的管理密码，随后重启为 STA 模式。
 - Wi-Fi 断线指数退避自动重连；串口打印连接状态和 IPv4 地址。
 - STA 地址由 DHCP 获取；联网后发布可配置的 `http://<设备名>.local` mDNS 地址，默认 `http://lightgw.local`。页面同时显示 IPv4、STA MAC 和 RSSI，mDNS 不可用时可继续使用当前 IPv4。
@@ -245,12 +249,12 @@ idf.py -p COM7 erase-flash flash monitor
    W wifi: Provisioning AP 'LightGW-A1B2C3' started
    ```
 
-2. 手机连接该热点，浏览器访问 `http://192.168.4.1/`。
+2. 手机连接该热点，浏览器打开网关提示的配网页。
 3. 输入办公室 Wi-Fi、设备名称（默认 `lightgw`）、管理用户名和至少 12 位管理密码。设备名仅允许小写字母、数字和中间连字符，例如 `lightgw-office1`。固件不会在日志或状态 API 中回显 Wi-Fi 密码。
 4. 点「试连并保存」。网关拿到 IP 后才保存并重启，失败时可以在配网页重试。串口出现 DHCP 地址和 `mDNS started` 日志，在同一局域网访问 `http://<设备名>.local`；若客户端或网络不支持 mDNS，则使用日志/页面显示的当前 IPv4。
 5. 在页面内的管理员登录表单输入刚设置的凭据。旧固件升级后的第一次登录可能需要约两分钟完成一次旧哈希校验；成功后会异步迁移，后续登录和 API 请求不会重复执行旧版高成本校验。
 
-更换 Wi-Fi 时，在网关正常运行后长按 **BOOT（GPIO9）约 3 秒**，或在管理页「网络访问」点「重新配置 Wi-Fi」。连接 `LightGW-XXXXXX` 后，用原管理员账号登录，只需填写新的 Wi-Fi 名称和密码。若试连时手机因热点换信道而断开，请重新连接热点后打开 `http://192.168.4.1/`。在试连成功前重启网关，可恢复尝试原来的 Wi-Fi。
+更换 Wi-Fi 时，在网关正常运行后长按 **BOOT（GPIO9）约 3 秒**，或在管理页「网络访问」点「重新配置 Wi-Fi」。连接 `LightGW-XXXXXX` 后，用原管理员账号登录，只需填写新的 Wi-Fi 名称和密码。若试连时手机因热点换信道而断开，请重新连接热点后打开网关提示的配网页。在试连成功前重启网关，可恢复尝试原来的 Wi-Fi。
 
 如果办公室 Wi-Fi 使用开放认证、WPA-Enterprise/802.1X、强制门户或仅 5 GHz，本版 STA 配置不适用。当前阈值为 WPA2-PSK，WPA2/WPA3 personal mixed AP 可按现场结果调整。
 
@@ -285,7 +289,7 @@ idf.py -p COM7 erase-flash flash monitor
 
 ## 安全边界
 
-- 临时配网热点当前使用固定 WPA2 密码 `admin123`，只在首次/重新配网期间开启，配网完成即关闭；管理密码只保存 PBKDF2 派生值。固定热点密码方便现场维护，但安全性低于随机一次性密码，因此不应让配网热点长期开放。
+- 临时配网热点当前使用固件内置的固定 WPA2 配网口令，只在首次/重新配网期间开启，配网完成即关闭；管理密码只保存 PBKDF2 派生值。固定热点密码方便现场维护，但安全性低于随机一次性密码，因此不应让配网热点长期开放。
 - 当前页面的表单登录和 RAM 会话令牌提供**访问控制**，但 HTTP 本身不是 TLS。登录时凭据仍以明文 HTTP 在局域网传输，同网段主动嗅探者可能获得凭据。生产网络应使用受信 VLAN/访客隔离，或另行设计 HTTPS/安全反向代理。
 - 配置导出/导入只允许在受信局域网、隔离 VLAN 或其他安全通道使用；SHA-256 能检测文件损坏但不是防恶意修改的数字签名。
 - 默认开发构建的 NVS 没有静态加密，Wi-Fi 密码会由 ESP-IDF Wi-Fi/NVS 组件保存在 flash。若“安全保存”包含对拆机读取 flash 的防护，量产前必须启用 ESP32-C6 Flash Encryption，并按 Espressif 的量产流程保护/烧录 eFuse 密钥。该过程可能不可逆，本工程不会在普通 `flash` 命令中擅自烧 eFuse。

@@ -66,7 +66,19 @@ Authorization: Bearer <64位密钥>
 GET /api/v1/control/result?id=123
 ```
 
-返回 `PENDING`、`SENT`、`CONFIRMED` 或 `FAILED`，并包含 `terminal`、`actual_state` 和 `detail`。Zigbee 只有收到本次操作对应的新鲜反馈才会报告确认；旧缓存或回读超时不能用于认定成功。
+返回 `terminal`、`actual_state`、`detail` 与命令状态。客户端应先检查 `terminal`，再解释状态：
+
+| 状态 | 含义 |
+|---|---|
+| `PENDING` | 已接单，等待发送或结果。 |
+| `SENT` | 已发送；红外可在此结束，照明仍可能等待回读。 |
+| `CONFIRMED` | Zigbee 收到本次操作的新鲜匹配回读。 |
+| `FAILED` | 提交或执行失败。 |
+| `SUPERSEDED` | 手动目标已被更新的命令替换。 |
+| `UNCONFIRMED` | 手动控制期限内未得到匹配回读。 |
+| `PARTIAL` | 多回路命令完成，包含不同的分路结果。 |
+
+旧缓存或回读超时不能用于认定成功。新终态应作为明确结果处理；较早的机器人客户端可能仍显示「尚未确认」。
 
 查询网关、三路照明及可用环境传感器的可信状态：
 
@@ -85,14 +97,16 @@ GET /api/v1/status
 
 ## curl 示例
 
+将 `GATEWAY_IP` 替换为网关当前 IPv4 地址，在受信任局域网执行。
+
 ```bat
-curl -X POST http://192.168.1.195/api/v1/control ^
+curl -X POST http://GATEWAY_IP/api/v1/control ^
   -H "Content-Type: application/json" ^
   -H "X-LightGW-Token: YOUR_64_HEX_TOKEN" ^
   -d "{\"target\":\"all_lights\",\"action\":\"off\"}"
 
-curl http://192.168.1.195/api/v1/control/result?id=123 ^
+curl http://GATEWAY_IP/api/v1/control/result?id=123 ^
   -H "X-LightGW-Token: YOUR_64_HEX_TOKEN"
 ```
 
-小智机器人尚未进行实机联调；当前交付只完成网关端接口、认证和软件测试。机器人完成后仍需测试同网段发现、重复语音抑制、超时、断网和网关 IP 变化。
+机器人仓库已有对应客户端。请按 [当前状态](../STATUS.md) 核对版本组合，并在授权的现场环境测试同网段发现、重复语音抑制、超时、断网及 DHCP 地址变化。
