@@ -16,7 +16,7 @@ assert 'settings_verify_admin(user_copy, password_copy)' in web
 assert 'settings_upgrade_admin_hash_async' in web
 assert 'Administrator login required' in web
 assert 'id="loginPassword" type="password"' in page
-assert 'loginPromise' in page and "r.status===401" in page
+assert 'loginPromise' in page and "response.status===401&&retry" in page
 assert 'APP_AUTH_LEGACY_ITERATIONS    120000' in config
 assert 'APP_AUTH_ITERATIONS           8192' in config
 assert 'vTaskDelay(1)' in password
@@ -41,5 +41,14 @@ for tab in ("operation", "schedules", "status", "backup", "time", "extensions", 
     assert f'data-tab="{tab}"' in page
 assert 'class="active" data-tab="operation"' in page
 assert "function showTab(name)" in page
+
+restart = web.split("static esp_err_t lan_restart_post", 1)[1].split("static esp_err_t factory_reset_post", 1)[0]
+assert '"/api/system/restart", .method = HTTP_POST, .handler = lan_restart_post' in web
+assert "wifi_manager_is_sta_subnet(local, socket_ipv4_address(fd, true))" in restart
+assert '"Origin"' in restart and "strcmp(origin, direct_origin)" in restart and "strcmp(origin, mdns_origin)" in restart
+assert 'esp_timer_get_time() < 120LL * 1000000' in restart and '"429 Too Many Requests"' in restart
+assert "authorized(req)" not in restart and "storage_manager_factory_reset" not in restart
+assert "restart_task(NULL)" in restart
+assert 'id="loginRestartButton"' in page and "api('/api/system/restart',{},false)" in page
 
 print("AUTH_CONTRACT_TEST PASS")

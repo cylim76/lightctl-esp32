@@ -121,15 +121,15 @@ static bool hex_decode_fixed(const char *input, uint8_t *output, size_t output_l
     return true;
 }
 
-static bool is_provisioning_request(httpd_req_t *req)
+static uint32_t socket_ipv4_address(int fd, bool peer)
 {
     struct sockaddr_storage address = {0};
     socklen_t length = sizeof(address);
-    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&address, &length) != 0) {
-        return false;
-    }
+    int result = peer ? getpeername(fd, (struct sockaddr *)&address, &length) :
+                        getsockname(fd, (struct sockaddr *)&address, &length);
+    if (result != 0) return 0;
     if (address.ss_family == AF_INET) {
-        return wifi_manager_is_provision_address(((struct sockaddr_in *)&address)->sin_addr.s_addr);
+        return ((struct sockaddr_in *)&address)->sin_addr.s_addr;
     }
 #if CONFIG_LWIP_IPV6
     if (address.ss_family == AF_INET6) {
@@ -137,11 +137,16 @@ static bool is_provisioning_request(httpd_req_t *req)
         if (IN6_IS_ADDR_V4MAPPED(&ipv6->sin6_addr)) {
             uint32_t ipv4;
             memcpy(&ipv4, &ipv6->sin6_addr.s6_addr[12], sizeof(ipv4));
-            return wifi_manager_is_provision_address(ipv4);
+            return ipv4;
         }
     }
 #endif
-    return false;
+    return 0;
+}
+
+static bool is_provisioning_request(httpd_req_t *req)
+{
+    return wifi_manager_is_provision_address(socket_ipv4_address(httpd_req_to_sockfd(req), false));
 }
 
 static bool authorized(httpd_req_t *req)
@@ -417,6 +422,16 @@ static esp_err_t index_get(httpd_req_t *req)
     return httpd_resp_send(req, (const char *)index_html_start, index_html_end - index_html_start);
 }
 
+static esp_err_t status_no_memory(httpd_req_t *req)
+{
+    diagnostics_record_memory_event("web_status_no_memory");
+    ESP_LOGW(TAG, "Out of memory building %s", req->uri);
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"网关内存暂时不足，请稍后重试\"}");
+}
+
 static esp_err_t status_get(httpd_req_t *req)
 {
     if (!authorized(req)) return ESP_OK;
@@ -430,6 +445,7 @@ static esp_err_t status_get(httpd_req_t *req)
     diagnostics_heap_t heap;
     diagnostics_get_heap(&heap);
     cJSON *root = cJSON_CreateObject();
+    if (!root) return status_no_memory(req);
     char ip[16], mac[18];
     wifi_manager_get_ip(ip, sizeof(ip));
     wifi_manager_get_mac(mac, sizeof(mac));
@@ -516,14 +532,18 @@ static esp_err_t status_get(httpd_req_t *req)
         cJSON_AddItemToArray(schedules, entry);
     }
 #if LIGHTGW_HAS_SCHEDULER
+    char logs_value[8] = {0};
+    bool include_logs = !compact ||
+        (httpd_query_key_value(query, "logs", logs_value, sizeof(logs_value)) == ESP_OK &&
+         strcmp(logs_value, "1") == 0);
     scheduler_status_t scheduler;
     scheduler_get_status(&scheduler);
     cJSON *scheduler_json = cJSON_AddObjectToObject(root, "scheduler");
     cJSON_AddNumberToObject(scheduler_json, "next_close", scheduler.next_schedule_epoch);
     cJSON_AddNumberToObject(scheduler_json, "last_action", scheduler.last_action_epoch);
     cJSON_AddStringToObject(scheduler_json, "last_result", scheduler.last_result);
-    cJSON *logs = compact ? NULL : cJSON_AddArrayToObject(scheduler_json, "logs");
-    for (size_t i = 0; !compact && i < scheduler.log_count; ++i) {
+    cJSON *logs = include_logs ? cJSON_AddArrayToObject(scheduler_json, "logs") : NULL;
+    for (size_t i = 0; logs && i < scheduler.log_count; ++i) {
         cJSON *log = cJSON_CreateObject();
         cJSON_AddNumberToObject(log, "epoch", scheduler.logs[i].epoch);
         cJSON_AddNumberToObject(log, "schedule_index", scheduler.logs[i].schedule_index);
@@ -661,7 +681,12 @@ static esp_err_t status_get(httpd_req_t *req)
 #endif
     char *text = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
-    if (!text) return ESP_ERR_NO_MEM;
+    if (!text) return status_no_memory(req);
+    diagnostics_heap_t after;
+    diagnostics_get_heap(&after);
+    if (after.minimum_free_heap < heap.minimum_free_heap) {
+        diagnostics_record_memory_event(compact ? "web_status_compact" : "web_status_full");
+    }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     esp_err_t err = httpd_resp_sendstr(req, text);
@@ -754,6 +779,35 @@ static void restart_task(void *arg)
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(1500));
     esp_restart();
+}
+
+static esp_err_t lan_restart_post(httpd_req_t *req)
+{
+    int fd = httpd_req_to_sockfd(req);
+    uint32_t local = socket_ipv4_address(fd, false);
+    char origin[64];
+    char ip[16];
+    char direct_origin[sizeof(origin)];
+    char mdns_origin[sizeof(origin)];
+    wifi_manager_get_ip(ip, sizeof(ip));
+    snprintf(direct_origin, sizeof(direct_origin), "http://%s", ip);
+    snprintf(mdns_origin, sizeof(mdns_origin), "http://%s.local", wifi_manager_mdns_hostname());
+    if (!wifi_manager_is_sta_subnet(local, socket_ipv4_address(fd, true)) ||
+        httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK ||
+        (strcmp(origin, direct_origin) != 0 && strcmp(origin, mdns_origin) != 0)) {
+        return send_json_error(req, "403 Forbidden", "请在网关所在的局域网打开网关地址后重试");
+    }
+    if (esp_timer_get_time() < 120LL * 1000000) {
+        return send_json_error(req, "429 Too Many Requests", "网关启动未满 2 分钟，请稍后再试");
+    }
+
+    ESP_LOGI(TAG, "Restart requested from gateway's LAN login page");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_sendstr(req, "{\"ok\":true,\"restarting\":true}");
+    /* The HTTP task already exists even when there is no heap for a restart task. */
+    restart_task(NULL);
+    return err;
 }
 
 static esp_err_t factory_reset_post(httpd_req_t *req)
@@ -1879,6 +1933,42 @@ static esp_err_t control_result_get(httpd_req_t *req)
 #endif
 
 #if LIGHTGW_HAS_SCHEDULER
+static esp_err_t schedule_get(httpd_req_t *req)
+{
+    if (!authorized(req)) return ESP_OK;
+    app_settings_t cfg;
+    settings_copy(&cfg);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_sendstr_chunk(req, "{\"schedules\":[");
+    if (err != ESP_OK) return err;
+    for (size_t i = 0; i < cfg.schedule_count && i < APP_MAX_SCHEDULES; ++i) {
+        const app_schedule_entry_t *entry = &cfg.schedules[i];
+        char offsets[APP_MAX_SCHEDULE_RETRIES * sizeof("255")] = {0};
+        size_t offset_len = 0;
+        unsigned retry_count = entry->retry_count;
+        if (retry_count > APP_MAX_SCHEDULE_RETRIES) retry_count = APP_MAX_SCHEDULE_RETRIES;
+        for (unsigned retry = 0; retry < retry_count; ++retry) {
+            offset_len += snprintf(offsets + offset_len, sizeof(offsets) - offset_len,
+                                   "%s%u", retry ? "," : "", (unsigned)entry->retry_offsets_minutes[retry]);
+        }
+        char record[192];
+        int length = snprintf(record, sizeof(record),
+                              "%s{\"enabled\":%s,\"target\":%u,\"hour\":%u,\"minute\":%u,\"days\":%u,"
+                              "\"retry_count\":%u,\"retry_offsets\":[%.*s],\"catchup_window\":%u}",
+                              i ? "," : "", entry->enabled ? "true" : "false", (unsigned)entry->target,
+                              (unsigned)entry->hour, (unsigned)entry->minute, (unsigned)entry->days,
+                              retry_count, (int)offset_len, offsets, (unsigned)entry->catchup_window_minutes);
+        if (length < 0 || (size_t)length >= sizeof(record)) return ESP_FAIL;
+        err = httpd_resp_send_chunk(req, record, length);
+        if (err != ESP_OK) return err;
+    }
+    err = httpd_resp_sendstr_chunk(req, "]}");
+    if (err != ESP_OK) return err;
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+
 static esp_err_t schedule_post(httpd_req_t *req)
 {
     if (!authorized(req)) return ESP_OK;
@@ -1960,6 +2050,7 @@ esp_err_t web_server_start(void)
         {.uri = "/", .method = HTTP_GET, .handler = index_get},
         {.uri = "/api/auth/info", .method = HTTP_GET, .handler = auth_info_get},
         {.uri = "/api/auth/login", .method = HTTP_POST, .handler = auth_login_post},
+        {.uri = "/api/system/restart", .method = HTTP_POST, .handler = lan_restart_post},
         {.uri = "/api/status", .method = HTTP_GET, .handler = status_get},
         {.uri = "/api/diagnostics/resources", .method = HTTP_GET, .handler = resources_get},
         {.uri = "/api/storage/factory-reset", .method = HTTP_POST, .handler = factory_reset_post},
@@ -1996,6 +2087,7 @@ esp_err_t web_server_start(void)
         {.uri = "/api/control/result", .method = HTTP_GET, .handler = control_result_get},
 #endif
 #if LIGHTGW_HAS_SCHEDULER
+        {.uri = "/api/schedule", .method = HTTP_GET, .handler = schedule_get},
         {.uri = "/api/schedule", .method = HTTP_POST, .handler = schedule_post},
 #endif
 #if LIGHTGW_HAS_IR

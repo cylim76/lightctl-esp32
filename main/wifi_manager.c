@@ -35,7 +35,7 @@ static atomic_bool s_provisioning;
 static atomic_bool s_trial_active;
 static SemaphoreHandle_t s_mode_lock;
 static bool s_mdns_started;
-static unsigned s_retry;
+static atomic_uint s_retry;
 static esp_timer_handle_t s_retry_timer;
 static esp_netif_t *s_sta_netif;
 static esp_netif_t *s_ap_netif;
@@ -62,30 +62,49 @@ static esp_err_t start_mdns_once(void)
     return ESP_OK;
 }
 
+static void schedule_sta_retry(void)
+{
+    if (s_provisioning || wifi_manager_is_connected() || esp_timer_is_active(s_retry_timer)) return;
+    unsigned attempt = atomic_fetch_add(&s_retry, 1);
+    unsigned backoff_ms = 1000U << (attempt < 5 ? attempt : 5);
+    esp_err_t err = esp_timer_start_once(s_retry_timer, (uint64_t)backoff_ms * 1000);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "Wi-Fi retry %u in %u ms", attempt + 1, backoff_ms);
+    } else if (!esp_timer_is_active(s_retry_timer)) {
+        ESP_LOGW(TAG, "Could not start Wi-Fi retry timer: %s", esp_err_to_name(err));
+    }
+}
+
+static void connect_sta(void)
+{
+    if (s_provisioning || wifi_manager_is_connected()) return;
+    esp_err_t err = esp_wifi_connect();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Wi-Fi connect returned %s", esp_err_to_name(err));
+        schedule_sta_retry();
+    }
+}
+
 static void retry_timer_cb(void *arg)
 {
     (void)arg;
-    if (!s_provisioning) esp_wifi_connect();
+    connect_sta();
 }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        if (!s_provisioning) esp_wifi_connect();
+        connect_sta();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *event = data;
         xEventGroupClearBits(s_events, WIFI_CONNECTED_BIT);
         strlcpy(s_ip, "0.0.0.0", sizeof(s_ip));
         if (s_provisioning) return;
-        unsigned backoff_ms = 1000U << (s_retry < 5 ? s_retry : 5);
-        ++s_retry;
-        ESP_LOGW(TAG, "Wi-Fi disconnected reason=%u; retry %u in %u ms",
-                 event ? event->reason : 0, s_retry, backoff_ms);
         if (s_mdns_started) ESP_LOGI(TAG, "mDNS remains registered and will follow the STA reconnect/IP change");
         diagnostics_set_error(TAG, "disconnected reason=%u", event ? event->reason : 0);
         diagnostics_record_memory_event("wifi_disconnected");
-        if (!esp_timer_is_active(s_retry_timer)) esp_timer_start_once(s_retry_timer, (uint64_t)backoff_ms * 1000);
+        schedule_sta_retry();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = data;
         if (event->esp_netif != s_sta_netif) return;
@@ -98,8 +117,9 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             return;
         }
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&event->ip_info.ip));
-        s_retry = 0;
         xEventGroupSetBits(s_events, WIFI_CONNECTED_BIT);
+        esp_timer_stop(s_retry_timer);
+        s_retry = 0;
         ESP_LOGI(TAG, "Wi-Fi connected, IP: %s (DHCP)", s_ip);
         start_mdns_once();
         diagnostics_record_memory_event("wifi_got_ip");
@@ -236,6 +256,15 @@ bool wifi_manager_is_provision_address(uint32_t address)
     esp_netif_ip_info_t info;
     return s_provisioning && s_ap_netif && address != 0 &&
            esp_netif_get_ip_info(s_ap_netif, &info) == ESP_OK && info.ip.addr == address;
+}
+
+bool wifi_manager_is_sta_subnet(uint32_t local, uint32_t peer)
+{
+    esp_netif_ip_info_t info;
+    return !s_provisioning && s_sta_netif && local && peer &&
+           esp_netif_get_ip_info(s_sta_netif, &info) == ESP_OK &&
+           local == info.ip.addr && info.netmask.addr &&
+           (peer & info.netmask.addr) == (local & info.netmask.addr);
 }
 
 esp_err_t wifi_manager_start(void)

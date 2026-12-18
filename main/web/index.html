@@ -40,7 +40,7 @@ input,select{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #344363;
 
 <section id="login" class="card" hidden>
  <h2>管理员登录</h2><p id="loginHint" class="muted">请输入首次配网时设置的管理账户。登录成功后使用仅存于内存的会话，不会为每个页面请求重复计算密码。</p>
- <form onsubmit="submitLogin(event)"><label>管理用户名<input id="loginUser" maxlength="32" autocomplete="username"></label><label>管理密码<input id="loginPassword" type="password" maxlength="64" autocomplete="current-password"></label><button id="loginButton" type="submit">登录</button></form>
+ <form onsubmit="submitLogin(event)"><label>管理用户名<input id="loginUser" maxlength="32" autocomplete="username"></label><label>管理密码<input id="loginPassword" type="password" maxlength="64" autocomplete="current-password"></label><div class="row"><button id="loginButton" type="submit">登录</button><button id="loginRestartButton" type="button" class="danger" onclick="restartGateway()">重启网关</button></div></form>
 </section>
 
 <section id="provision" class="card" hidden>
@@ -129,10 +129,13 @@ input,select{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #344363;
 
 <section id="scheduleCard" class="card tab-panel" data-panel="schedules" data-stage-min="4" hidden><h2>定时关闭任务</h2>
  <p class="muted">定时任务只发送明确的 OFF，不会自动开灯，也不使用 Toggle；手动操作仍支持开和关。</p>
+ <div id="scheduleLoading"><p id="scheduleLoadMessage" class="muted" role="status">正在读取定时任务…</p><button id="scheduleRetry" onclick="refresh()" hidden>重试</button></div>
+ <div id="scheduleEditor" hidden>
  <div id="scheduleCards"></div>
  <button id="addScheduleButton" type="button" class="schedule-add" onclick="addScheduleCard()"><span>＋</span>新建任务</button>
  <div class="schedule-policy"><h3>统一失败重试与补执行</h3><div class="grid"><label>重试次数<input id="globalRetryCount" type="number" min="0" max="3" value="3"></label><label>重试时点（分钟后）<input id="globalRetryOffsets" value="1,5,10" placeholder="1,5,10"></label><label>补执行有效期（分钟）<input id="globalCatchupWindow" type="number" min="0" max="180" value="30"></label></div></div>
  <button class="schedule-save" onclick="saveSchedules()">保存定时任务</button>
+ </div>
  <p class="muted">每个设备/设备组最多 8 条。每条任务独立执行明确 OFF，默认在 1、5、10 分钟重试，补执行窗口 30 分钟；只重试未确认关闭的灯路，不跨日、不无限重试。只要时间可信，任务不依赖 Wi-Fi 在线。</p>
 </section>
 
@@ -141,7 +144,7 @@ input,select{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #344363;
 <div id="rf433NameDialog" class="rf-name-modal" hidden role="dialog" aria-modal="true" aria-labelledby="rf433NameTitle"><div class="rf-name-panel"><form onsubmit="confirmRf433Save(event)"><h3 id="rf433NameTitle">保存遥控器设置</h3><label>显示名称<input id="rf433SaveName" maxlength="24" autocomplete="off" required></label><div class="rf-name-actions"><button type="submit" class="success">确认保存</button><button type="button" class="cancel" onclick="cancelRf433Save()">取消</button></div></form></div></div>
 
 <script>
-const names=['出口','企划','会议室'],dayNames=['日','一','二','三','四','五','六'],scheduleTargets=['出口照明','企划照明','会议室照明','全部照明','LG 空调1','LG 空调2','LG 空调组'],scheduleUiTargets=[{target:0,label:'出口'},{target:1,label:'企划'},{target:2,label:'会议室'},{target:6,label:'空调'}],rf433Actions=[['0','不执行'],['3','出口：开'],['4','出口：关'],['5','企划：开'],['6','企划：关'],['7','会议室：开'],['8','会议室：关'],['1','全部：开'],['2','全部：关']],MAX_SCHEDULE_CARDS=8;let firstSchedule=true,firstIr=true,firstExtensions=true,provisionNameSet=false,maxSchedulesPerTarget=8,currentStage=1,backupToken='',extensionState={},loginPromise=null,loginResolve=null,loginBusy=false,scheduleNowMinutes=-1,scheduleToday=-1,scheduleLoadOverflow=false,environmentAgeBase={light:null,climate:null},environmentAgeCapturedAt=0,irLearningSlot=0,irCandidateReady=false,rf433DraftSlot=-1,rf433LastStatus=null,rf433RefreshBusy=false,rf433MutationBusy=false,rf433PendingSave=null,statusRefreshBusy=false,extensionsRefreshBusy=false,resourcesRefreshBusy=false,pollRequestBusy=false;
+const names=['出口','企划','会议室'],dayNames=['日','一','二','三','四','五','六'],scheduleTargets=['出口照明','企划照明','会议室照明','全部照明','LG 空调1','LG 空调2','LG 空调组'],scheduleUiTargets=[{target:0,label:'出口'},{target:1,label:'企划'},{target:2,label:'会议室'},{target:6,label:'空调'}],rf433Actions=[['0','不执行'],['3','出口：开'],['4','出口：关'],['5','企划：开'],['6','企划：关'],['7','会议室：开'],['8','会议室：关'],['1','全部：开'],['2','全部：关']],MAX_SCHEDULE_CARDS=8;let scheduleLoaded=false,firstIr=true,firstExtensions=true,provisionNameSet=false,maxSchedulesPerTarget=8,currentStage=1,backupToken='',extensionState={},loginPromise=null,loginResolve=null,loginBusy=false,scheduleNowMinutes=-1,scheduleToday=-1,scheduleLoadOverflow=false,environmentAgeBase={light:null,climate:null},environmentAgeCapturedAt=0,irLearningSlot=0,irCandidateReady=false,rf433DraftSlot=-1,rf433LastStatus=null,rf433RefreshBusy=false,rf433MutationBusy=false,rf433PendingSave=null,statusRefreshBusy=false,extensionsRefreshBusy=false,resourcesRefreshBusy=false,pollRequestBusy=false;
 const $=id=>document.getElementById(id);function showFeedback(message, failed=false){
  const feedback=$('pageFeedback');
  feedback.textContent=message;
@@ -149,11 +152,65 @@ const $=id=>document.getElementById(id);function showFeedback(message, failed=fa
  feedback.hidden=false;
 }
 async function requireLogin(){if(!loginPromise){loginPromise=new Promise(resolve=>loginResolve=resolve);$('login').hidden=false;$('dashboard').hidden=true;try{let r=await fetch('/api/auth/info',{cache:'no-store'}),j=await r.json();if(j.username)$('loginUser').value=j.username;$('loginHint').textContent=j.legacy_upgrade_required?'这是旧版管理员散列，首次登录升级可能需要约2分钟；期间请勿刷新或断电。设备会持续让出CPU，不会触发看门狗。':'请输入管理账户。登录后12小时内使用RAM会话，密码不会在每个API请求中重复校验。'}catch(e){$('loginHint').textContent=`无法读取登录信息：${e.message}`}}return loginPromise}
-async function submitLogin(event){event.preventDefault();if(loginBusy)return;let username=$('loginUser').value.trim(),password=$('loginPassword').value;if(!username||!password){showFeedback('请输入管理用户名和密码',true);return}loginBusy=true;$('loginButton').disabled=true;$('loginButton').textContent='正在验证，请勿刷新…';try{let r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})}),text=await r.text(),j;try{j=JSON.parse(text)}catch{j={error:text}}if(!r.ok)throw Error(j.error||r.statusText);$('loginPassword').value='';$('login').hidden=true;showFeedback('管理员登录成功');let done=loginResolve;loginResolve=null;loginPromise=null;if(done)done()}catch(e){$('loginPassword').value='';showFeedback(e.message,true)}finally{loginBusy=false;$('loginButton').disabled=false;$('loginButton').textContent='登录'}}
-async function api(path,body,retry=true){let controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),body?20000:10000),r;try{r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:controller.signal})}catch(e){if(e.name==='AbortError')throw Error('设备响应超时，请稍后重试');throw e}finally{clearTimeout(timeout)}if(r.status===401&&retry){await requireLogin();return api(path,body,false)}let text=await r.text(),j;try{j=JSON.parse(text)}catch{j={error:text}}if(!r.ok)throw Error(j.error||r.statusText);return j}
+let restartBusy=false;
+async function submitLogin(event){
+ event.preventDefault();
+ if(loginBusy||restartBusy)return;
+ const username=$('loginUser').value.trim(),password=$('loginPassword').value;
+ if(!username||!password){showFeedback('请输入管理用户名和密码',true);return}
+ loginBusy=true;
+ const loginButton=$('loginButton');
+ loginButton.disabled=true;
+ loginButton.textContent='正在验证，请勿刷新…';
+ try{
+  await api('/api/auth/login',{username,password},false,150000);
+  $('loginPassword').value='';
+  $('login').hidden=true;
+  showFeedback('管理员登录成功');
+  const done=loginResolve;loginResolve=null;loginPromise=null;if(done)done();else refresh();
+ }catch(e){$('loginPassword').value='';showFeedback(e.message,true)}finally{
+  loginBusy=false;loginButton.disabled=false;loginButton.textContent='登录';
+ }
+}
+async function restartGateway(){
+ if(restartBusy||loginBusy||!confirm('重启网关？网页和设备控制会短暂中断。'))return;
+ const restartButton=$('loginRestartButton'),loginButton=$('loginButton');
+ restartBusy=true;restartButton.disabled=loginButton.disabled=true;
+ restartButton.textContent='正在重启…';
+ try{
+  const result=await api('/api/system/restart',{},false);
+  if(result.restarting!==true)throw Error('网关未确认重启');
+  showFeedback('网关正在重启，恢复后将返回登录页');
+  const deadline=Date.now()+60000;
+  while(Date.now()<deadline){
+   await new Promise(resolve=>setTimeout(resolve,3000));
+   try{const status=await api('/api/auth/info',null,false,2000);if(status.ok){location.reload();return}}catch{}
+  }
+  throw Error('网关暂未恢复连接，请等设备重新联网后再登录');
+ }catch(e){showFeedback(e.message,true)}finally{
+  restartBusy=false;restartButton.disabled=loginButton.disabled=false;
+  restartButton.textContent='重启网关';
+ }
+}
+async function api(path,body,retry=true,timeoutMs=body?20000:10000){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
+ let response,text;
+ try{
+  response=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:controller.signal});
+  text=await response.text();
+ }catch(e){
+  if(e.name==='AbortError')throw Error('设备响应超时，请稍后重试');
+  if(e instanceof TypeError)throw Error('与网关的连接中断，请稍后重试');
+  throw e;
+ }finally{clearTimeout(timeout)}
+ if(response.status===401&&retry){await requireLogin();return api(path,body,false,timeoutMs)}
+ let json;try{json=JSON.parse(text)}catch{if(response.ok)throw Error('网关返回的数据不完整，请稍后重试');json={error:text}}
+ if(!response.ok)throw Error(json.error||response.statusText);
+ return json;
+}
 function dots(id,ok){$(id).classList.toggle('ok',!!ok)}
 function applyTabPanels(name){document.querySelectorAll('.tab-panel').forEach(p=>p.hidden=p.dataset.panel!==name||currentStage<+(p.dataset.stageMin||1))}
-function showTab(name){document.querySelectorAll('.tabs button[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));applyTabPanels(name);if(name==='logs')refreshLogs();if(name==='operation'||name==='extensions'||name==='rainmaker')refreshExtensions();if(name==='remote')refreshRf433();if(name==='backup'&&currentStage>=4)refreshLocalApi()}
+function showTab(name){document.querySelectorAll('.tabs button[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));applyTabPanels(name);if(name==='logs')refreshLogs();if(name==='schedules'&&!scheduleLoaded)refresh();if(name==='operation'||name==='extensions'||name==='rainmaker')refreshExtensions();if(name==='remote')refreshRf433();if(name==='backup'&&currentStage>=4)refreshLocalApi()}
 async function refreshLogs(){await refresh();await refreshResources()}
 async function refreshResources(){if(!$('dashboard')||$('dashboard').hidden||document.hidden||document.querySelector('.tabs button.active')?.dataset.tab!=='logs'||resourcesRefreshBusy||pollRequestBusy)return;resourcesRefreshBusy=true;pollRequestBusy=true;try{let r=await api('/api/diagnostics/resources'),tasks=(r.tasks||[]).slice().sort((a,b)=>a.stack_high_water_bytes-b.stack_high_water_bytes),events=r.memory_events||[],storage=r.storage||{},parts=storage.partitions||[];let taskText=tasks.map(t=>`${t.name}: HWM ${t.stack_high_water_bytes} B (${t.stack_high_water_words} words), ${t.state}, P${t.priority}`).join('\n')||'无任务数据';let eventText=events.map(e=>`${(e.uptime_ms/1000).toFixed(1)}s ${e.name}: free ${e.free_heap}, min ${e.minimum_free_heap}, largest ${e.largest_free_block} B`).join('\n')||'无事件数据';let storageText=parts.map(p=>`${p.name}: ${p.initialized?'ONLINE':'OFFLINE'}, used/free/total ${p.used_entries}/${p.free_entries}/${p.total_entries}, namespaces ${p.namespace_count}, err 0x${Number(p.last_error||0).toString(16)}`).join('\n')||'无分区统计';$('resourceDiagnostics').textContent=`Free Heap：${r.free_heap} bytes\nMinimum Free Heap：${r.minimum_free_heap} bytes\nLargest Free Block：${r.largest_free_block} bytes\n任务监控：${r.task_monitor_enabled?'已启用':'未启用'}${r.tasks_truncated?'（任务数超过固定容量，结果截断）':''}\n\nNVS：${storage.degraded?'DEGRADED':'正常'} · commits ${storage.writes_committed||0} · skipped ${storage.writes_skipped||0} · failures ${storage.write_failures||0} · corrupt ${storage.corruption_events||0}\n${storageText}\n最近存储错误：${storage.last_error||'none'}\n最近恢复：${storage.last_recovery||'none'}\n\n任务 Stack High Water Mark：\n${taskText}\n\n关键内存事件（最近 ${events.length} 条）：\n${eventText}`}catch(e){$('resourceDiagnostics').textContent=`资源监控读取失败：${e.message}`}finally{pollRequestBusy=false;resourcesRefreshBusy=false}}
 function scheduleTargetSet(target){return target===3?[0,1,2]:target>=4?[6]:[target]}
@@ -167,7 +224,7 @@ function addScheduleCard(value={enabled:true,hour:18,minute:0,days:127},targets=
 function loadScheduleCards(values){$('scheduleCards').innerHTML='';scheduleLoadOverflow=false;if(values.length){let policy=values[0];$('globalRetryCount').value=policy.retry_count??3;$('globalRetryOffsets').value=(policy.retry_offsets||[1,5,10]).join(',');$('globalCatchupWindow').value=policy.catchup_window??30}let groups=new Map;values.forEach(value=>{let key=`${value.enabled?1:0}|${value.hour}|${value.minute}|${value.days}`,group=groups.get(key);if(!group){group={value,targets:new Set};groups.set(key,group)}scheduleTargetSet(value.target).forEach(target=>group.targets.add(target))});let ordered=[...groups.values()].sort((a,b)=>a.value.hour-b.value.hour||a.value.minute-b.value.minute);if(ordered.length>MAX_SCHEDULE_CARDS){scheduleLoadOverflow=true;showFeedback(`旧配置包含 ${ordered.length} 组不同时间，超过页面上限 ${MAX_SCHEDULE_CARDS}；保存前请先备份`,true)}ordered.slice(0,MAX_SCHEDULE_CARDS).forEach(group=>addScheduleCard(group.value,[...group.targets]));reindexScheduleCards();updateScheduleIndicators()}
 function collectSchedules(){let retry_count=+$('globalRetryCount').value,retry_offsets=$('globalRetryOffsets').value.split(',').map(x=>+x.trim()).filter(x=>Number.isFinite(x)&&x>0).slice(0,retry_count),catchup_window=+$('globalCatchupWindow').value,schedules=[];document.querySelectorAll('#scheduleCards .schedule-entry').forEach(box=>{let days=0;box.querySelectorAll('.days input').forEach(input=>{if(input.checked)days|=1<<+input.dataset.day});let parsed=normalizeScheduleTime(box.querySelector('.entry-time')),hour=parsed?.hour,minute=parsed?.minute,enabled=box.querySelector('.entry-enabled').checked,targets=[...box.querySelectorAll('.schedule-targets input:checked')].map(input=>+input.dataset.target);targets.forEach(target=>schedules.push({target,enabled,hour,minute,days,retry_count,retry_offsets:[...retry_offsets],catchup_window}))});return schedules.sort((a,b)=>a.hour-b.hour||a.minute-b.minute||a.target-b.target)}
 function epochText(v){return v?new Date(v*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'}
-function renderTime(s){let t=s.time||{};$('timeInfo').textContent=`北京时间：${t.local||'INVALID'}\nUTC：${t.utc||'INVALID'}\n时区：${t.timezone||'CST-8'}\n时间来源：${t.source||'INVALID'} · ${t.valid?'VALID':'INVALID'}\nDS3231：${t.rtc_online?'在线':'离线'} · OSF ${t.rtc_osf?'异常（不信任）':'正常'} · 状态 0x${(t.rtc_status_register||0).toString(16)}\n最近 NTP：${epochText(t.last_ntp_sync)} · ${t.last_ntp_result||'未尝试'}\n下次 NTP：${epochText(t.next_ntp_sync)}\n时间错误：${t.last_error||'无'}`;$('ntpButton').disabled=!!t.ntp_in_progress||!s.wifi_connected;let sch=s.scheduler||{},logs=(sch.logs||[]).map(x=>`${epochText(x.epoch)} #${x.schedule_index+1} ${x.message}`).join('\n')||'暂无任务执行记录';$('taskLogInfo').textContent=`时间：${t.local||'INVALID'} · ${t.source||'INVALID'} · ${t.valid?'VALID':'INVALID'}\n最近结果：${sch.last_result||'—'}\n${logs}`;updateScheduleClock(t.local,t.valid)}
+function renderTime(s){let t=s.time||{};$('timeInfo').textContent=`北京时间：${t.local||'INVALID'}\nUTC：${t.utc||'INVALID'}\n时区：${t.timezone||'CST-8'}\n时间来源：${t.source||'INVALID'} · ${t.valid?'VALID':'INVALID'}\nDS3231：${t.rtc_online?'在线':'离线'} · OSF ${t.rtc_osf?'异常（不信任）':'正常'} · 状态 0x${(t.rtc_status_register||0).toString(16)}\n最近 NTP：${epochText(t.last_ntp_sync)} · ${t.last_ntp_result||'未尝试'}\n下次 NTP：${epochText(t.next_ntp_sync)}\n时间错误：${t.last_error||'无'}`;$('ntpButton').disabled=!!t.ntp_in_progress||!s.wifi_connected;let sch=s.scheduler||{};if(Array.isArray(sch.logs)||s.stage<4){let logs=(sch.logs||[]).map(x=>`${epochText(x.epoch)} #${x.schedule_index+1} ${x.message}`).join('\n')||'暂无任务执行记录';$('taskLogInfo').textContent=`时间：${t.local||'INVALID'} · ${t.source||'INVALID'} · ${t.valid?'VALID':'INVALID'}\n最近结果：${sch.last_result||'—'}\n${logs}`}updateScheduleClock(t.local,t.valid)}
 function renderIr(ir){if(!ir)return;let labels=['关机','旧版备用关机','制冷开机场景','制热开机场景'],slots=(ir.slots||[]).filter((x,i)=>i!==1).map((x,i)=>{let index=x.index??(i?i+1:0);return`${labels[index]||x.purpose}：${x.saved?'已保存':'未学习'} · ${x.duration_count||0}段 · ${x.protocol||'RAW'} · ${x.carrier_hz||0}Hz/${x.duty_percent||0}% · CRC 0x${(x.crc32||0).toString(16)}`}).join('\n'),selectedName=labels[ir.learning_slot]||`槽位${ir.learning_slot+1}`,learn=ir.learning?`学习中：${selectedName}，稳定采集 ${ir.stable_captures}/${ir.required_captures}，尝试 ${ir.attempts}`:ir.candidate_ready?`候选已就绪：${ir.candidate_duration_count}段，${ir.candidate_total_us}us，${ir.candidate_protocol}`:'当前未学习';let last=ir.last_send_epoch?new Date(ir.last_send_epoch*1000).toLocaleString():`未可靠校时（运行 ${ir.last_send_uptime_seconds||0} 秒时记录）`,saved=index=>!!ir.slots?.[index]?.saved;irLearningSlot=ir.learning_slot??irLearningSlot;irCandidateReady=!!ir.candidate_ready;$('irStatus').textContent=`红外：TX GPIO${ir.tx_gpio} · RX GPIO${ir.rx_gpio} · ${ir.transmitting?'正在发射':'发射空闲'}\n${learn}\n${slots}\n上次发送：${last}\n结果：${ir.last_send_result}\n载波说明：${ir.carrier_note}`;$('irLearnButton').disabled=ir.learning||ir.transmitting;$('irLearnButton').textContent=ir.candidate_ready?'保存学习结果':'开始学习';$('irOffButton').disabled=ir.transmitting||!saved(0);$('irCoolButton').disabled=ir.transmitting||!saved(2);$('irHeatButton').disabled=ir.transmitting||!saved(3);firstIr=false}
 function renderDevices(ds,stage){
  let root=$('devices'),routerRoot=$('routers'),routerCard=$('routersCard'),log=$('zigbeeDeviceDiagnostics');
@@ -250,11 +307,24 @@ function confirmRf433Save(event){event.preventDefault();if(!rf433PendingSave){ca
 async function commitRf433Profile(body){if(rf433MutationBusy)return;rf433MutationBusy=true;let message='遥控器设置已保存',confirmedAfterDisconnect=false;try{try{let r=await api('/api/rf433/profile',body);message=r.message||message}catch(requestError){await new Promise(resolve=>setTimeout(resolve,350));let status=await api('/api/rf433/status'),profile=(status.remotes||[]).find(x=>x.index===body.remote);if(!profile?.configured||profile.name!==body.name||profile.single_action!==body.single_action||profile.double_action!==body.double_action||profile.long_action!==body.long_action||(+profile.toggle_target||0)!==body.toggle_target)throw requestError;rf433LastStatus=status;confirmedAfterDisconnect=true}rf433DraftSlot=-1;showFeedback(confirmedAfterDisconnect?'保存响应曾中断，但已从设备确认保存成功':message);document.activeElement?.blur()}catch(e){showFeedback(`保存未确认：${e.message}`,true)}finally{rf433MutationBusy=false;refreshRf433()}}
 async function deleteRf433Remote(remote){let configured=rf433LastStatus?.remotes?.find(x=>x.index===remote)?.configured;if(!configured){rf433DraftSlot=-1;renderRf433Remotes(rf433LastStatus,true);return}if(!confirm(`删除遥控器 ${remote+1} 的编码和动作设置？`))return;try{let r=await api('/api/rf433/profile',{operation:'delete',remote});showFeedback(r.message);document.activeElement?.blur();refreshRf433()}catch(e){showFeedback(e.message,true)}}
 async function cancelRf433Learning(){try{let r=await api('/api/rf433/cancel',{});showFeedback(r.message);refreshRf433()}catch(e){showFeedback(e.message,true)}}
+async function loadSchedules(){
+ $('scheduleLoadMessage').textContent='正在读取定时任务…';$('scheduleRetry').hidden=true;
+ try{
+  const {schedules}=await api('/api/schedule');
+  if(!Array.isArray(schedules))throw Error('定时任务数据不完整');
+  loadScheduleCards(schedules);
+  scheduleLoaded=true;
+  $('scheduleLoading').hidden=true;$('scheduleEditor').hidden=false;
+ }catch(e){$('scheduleLoadMessage').textContent=`读取定时任务失败：${e.message}`;$('scheduleRetry').hidden=false}
+}
 async function refresh(){
- if(statusRefreshBusy||pollRequestBusy||document.hidden)return;
+ if(statusRefreshBusy||pollRequestBusy||restartBusy||document.hidden)return;
  statusRefreshBusy=true;pollRequestBusy=true;
  try{
-  let s=await api(firstSchedule?'/api/status':'/api/status?compact=1');
+  let tab=document.querySelector('.tabs button.active')?.dataset.tab;
+  let s=await api(tab==='logs'?'/api/status?compact=1&logs=1':'/api/status?compact=1');
+  if(restartBusy)return;
+  $('login').hidden=true;
   $('provision').hidden=!s.provisioning;$('dashboard').hidden=s.provisioning;
   $('provisionIdentity').hidden=!!s.admin_configured;
   if(s.provisioning&&!provisionNameSet){$('deviceName').value=s.device_name||'lightgw';provisionNameSet=true}
@@ -270,8 +340,10 @@ async function refresh(){
   $('networkInfo').textContent=`设备名称：${s.device_name}\nIPv4：${s.ip}\nWi-Fi MAC：${s.mac}\nRSSI：${s.wifi_rssi} dBm\nmDNS：http://${s.mdns_hostname}.local (${s.mdns_active?'活动':'未活动'})\nIP 地址始终可作为 mDNS 不可用时的备用入口`;
   $('diagnostics').textContent=`固件：${s.firmware} / Stage ${s.stage}\nIP：${s.ip}  RSSI：${s.wifi_rssi} dBm\n运行时间：${s.uptime_seconds} 秒\nFree Heap：${s.free_heap} bytes\nMinimum Free Heap：${s.minimum_free_heap} bytes\nLargest Free Block：${s.largest_free_block} bytes\n复位原因：${s.reset_reason}\n最近错误：${s.last_error}`;
   renderTime(s);renderDevices(s.devices,s.stage);if(s.stage>=5)renderIr(s.ir);
-  if(firstSchedule){maxSchedulesPerTarget=s.max_schedules_per_target||8;$('timezone').value=s.timezone||'CST-8';loadScheduleCards(s.schedules||[]);firstSchedule=false}
- }catch(e){showFeedback(e.message,true)}finally{pollRequestBusy=false;statusRefreshBusy=false}
+  maxSchedulesPerTarget=s.max_schedules_per_target||8;
+  $('timezone').value=s.timezone||'CST-8';
+  if(activeTab==='schedules'&&currentStage>=4&&!scheduleLoaded)await loadSchedules();
+ }catch(e){if($('dashboard').hidden&&$('provision').hidden)$('login').hidden=false;showFeedback(e.message,true)}finally{pollRequestBusy=false;statusRefreshBusy=false}
 }
 async function provision(){
  const button=$('provisionSubmit');
@@ -293,7 +365,7 @@ async function reconfigureWifi(){if(!confirm('开启临时配置热点？当前 
 async function factoryReset(){let value=prompt('危险操作：将永久擦除所有用户配置、Zigbee 网络和红外码。若确认，请完整输入 ERASE_ALL_USER_DATA');if(value!=='ERASE_ALL_USER_DATA'){showFeedback('未执行恢复出厂设置',true);return}try{await api('/api/storage/factory-reset',{confirm:value});showFeedback('用户数据已擦除，设备正在重启')}catch(e){showFeedback(e.message,true)}}
 function exportBackup(){if(!confirm('仅在可信本地网络中下载配置备份。继续导出？'))return;window.location.href='/api/backup/export'}
 async function validateBackup(){let file=$('backupFile').files[0];backupToken='';$('backupCommitButton').disabled=true;if(!file){showFeedback('请选择 JSON 备份文件',true);return}if(file.size<1||file.size>49152){showFeedback('备份文件必须小于或等于 48 KiB',true);return}if(!confirm('确认在可信本地网络中上传此备份进行只读验证？验证阶段不会改写配置。'))return;$('backupStatus').textContent='正在验证格式、兼容性、范围和 SHA-256…';try{let r=await fetch('/api/backup/import/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:file});let j;try{j=await r.json()}catch{j={error:await r.text()}}if(!r.ok)throw Error(j.error||r.statusText);backupToken=j.token;$('backupCommitButton').disabled=false;$('backupStatus').textContent=`验证通过，尚未写入\n定时任务：${j.schedules}\n红外配置：${j.ir_codes}\n扩展配置段：${j.extension_sections}\n跳过段：${j.skipped_sections}\nZigbee：${j.requires_zigbee_repair?'必须重新配对/发现/确认端点':'—'}\n${j.message}`;showFeedback('备份验证通过，请再次确认后恢复')}catch(e){$('backupStatus').textContent=`验证失败：${e.message}\n原配置未改变`;showFeedback(e.message,true)}}
-async function commitBackup(){if(!backupToken){showFeedback('请先验证备份文件',true);return}if(!confirm('确认提交已验证配置？Wi-Fi、管理员账户、Zigbee 网络和 RainMaker 身份不会被擦除；新板仍需重新配对 Zigbee。'))return;try{let j=await api('/api/backup/import/commit',{token:backupToken,confirm:'RESTORE_CONFIG'});backupToken='';$('backupCommitButton').disabled=true;$('backupStatus').textContent=`恢复完成\n定时任务：${j.schedules}\n红外配置：${j.ir_codes}\n跳过段：${j.skipped_sections}\n需要重新配对：${j.requires_zigbee_repair?'是':'否'}\n${j.message}`;showFeedback('配置恢复完成；请重新配对并验证设备');firstSchedule=true;setTimeout(()=>location.reload(),2500)}catch(e){$('backupStatus').textContent=`恢复失败：${e.message}\n原配置已保留，或安全回滚日志将在重启时恢复`;showFeedback(e.message,true)}}
+async function commitBackup(){if(!backupToken){showFeedback('请先验证备份文件',true);return}if(!confirm('确认提交已验证配置？Wi-Fi、管理员账户、Zigbee 网络和 RainMaker 身份不会被擦除；新板仍需重新配对 Zigbee。'))return;try{let j=await api('/api/backup/import/commit',{token:backupToken,confirm:'RESTORE_CONFIG'});backupToken='';$('backupCommitButton').disabled=true;$('backupStatus').textContent=`恢复完成\n定时任务：${j.schedules}\n红外配置：${j.ir_codes}\n跳过段：${j.skipped_sections}\n需要重新配对：${j.requires_zigbee_repair?'是':'否'}\n${j.message}`;showFeedback('配置恢复完成；请重新配对并验证设备');setTimeout(()=>location.reload(),2500)}catch(e){$('backupStatus').textContent=`恢复失败：${e.message}\n原配置已保留，或安全回滚日志将在重启时恢复`;showFeedback(e.message,true)}}
 async function syncNtp(){try{await api('/api/time/ntp',{});showFeedback('NTP 校时已提交')}catch(e){showFeedback(e.message,true)}}
 async function setManualTimeFrom(id){let text=$(id).value,m=text.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);if(!m){showFeedback('请选择完整的北京时间',true);return}if(!confirm(`确认把 ESP32 和可用的 DS3231 设置为北京时间 ${text}？`))return;try{await api('/api/time/manual',{year:+m[1],month:+m[2],day:+m[3],hour:+m[4],minute:+m[5],second:+(m[6]||0)});showFeedback('时间已设置；请检查 DS3231 状态');refresh()}catch(e){showFeedback(e.message,true)}}
 async function setManualTime(){return setManualTimeFrom('manualTime')}
@@ -349,7 +421,7 @@ async function submitAndTrackCommand(path,payload,label){
 function setSwitch(short,channel,on){return submitAndTrackCommand('/api/switch',{short,channel,on},`${names[channel]}${on?'开启':'关闭'}`)}
 function allOff(){return submitAndTrackCommand('/api/all-off',{},'全关')}
 function allOn(){return submitAndTrackCommand('/api/all-on',{},'全开')}
-async function saveSchedules(){let cards=[...document.querySelectorAll('#scheduleCards .schedule-entry')];if(scheduleLoadOverflow){showFeedback('旧任务分组超过 8 个，当前页面未完整呈现；请先导出备份再整理',true);return}if(cards.length>MAX_SCHEDULE_CARDS){showFeedback(`最多只能保存 ${MAX_SCHEDULE_CARDS} 个任务`,true);return}if(cards.some(card=>!card.querySelector('.schedule-targets input:checked'))){showFeedback('每个任务至少选择一个控制对象',true);return}let schedules=collectSchedules(),invalidTime=cards.find(card=>!parseScheduleTime(card.querySelector('.entry-time').value));if(invalidTime){invalidTime.querySelector('.entry-time').reportValidity();showFeedback('时间必须使用 24 小时格式 HH:MM，例如 13:00',true);return}let counts=Array(scheduleTargets.length).fill(0);schedules.forEach(s=>counts[s.target]++);if(counts.some(n=>n>maxSchedulesPerTarget)||schedules.some(s=>!Number.isInteger(s.hour)||!Number.isInteger(s.minute)||s.hour<0||s.hour>23||s.minute<0||s.minute>59||s.days<0||s.days>127||s.retry_count<0||s.retry_count>3||s.retry_offsets.length!==s.retry_count||s.catchup_window<0||s.catchup_window>180||s.retry_offsets.some((v,i,a)=>v<1||v>s.catchup_window||(i&&v<=a[i-1])))){showFeedback('请检查时间、星期、统一重试分钟和补执行有效期',true);return}try{await api('/api/schedule',{schedules,timezone:'CST-8'});sortScheduleCards();showFeedback(`已保存 ${cards.length} 个定时任务`)}catch(e){showFeedback(e.message,true)}}
+async function saveSchedules(){if(!scheduleLoaded)return;let cards=[...document.querySelectorAll('#scheduleCards .schedule-entry')];if(scheduleLoadOverflow){showFeedback('旧任务分组超过 8 个，当前页面未完整呈现；请先导出备份再整理',true);return}if(cards.length>MAX_SCHEDULE_CARDS){showFeedback(`最多只能保存 ${MAX_SCHEDULE_CARDS} 个任务`,true);return}if(cards.some(card=>!card.querySelector('.schedule-targets input:checked'))){showFeedback('每个任务至少选择一个控制对象',true);return}let schedules=collectSchedules(),invalidTime=cards.find(card=>!parseScheduleTime(card.querySelector('.entry-time').value));if(invalidTime){invalidTime.querySelector('.entry-time').reportValidity();showFeedback('时间必须使用 24 小时格式 HH:MM，例如 13:00',true);return}let counts=Array(scheduleTargets.length).fill(0);schedules.forEach(s=>counts[s.target]++);if(counts.some(n=>n>maxSchedulesPerTarget)||schedules.some(s=>!Number.isInteger(s.hour)||!Number.isInteger(s.minute)||s.hour<0||s.hour>23||s.minute<0||s.minute>59||s.days<0||s.days>127||s.retry_count<0||s.retry_count>3||s.retry_offsets.length!==s.retry_count||s.catchup_window<0||s.catchup_window>180||s.retry_offsets.some((v,i,a)=>v<1||v>s.catchup_window||(i&&v<=a[i-1])))){showFeedback('请检查时间、星期、统一重试分钟和补执行有效期',true);return}try{await api('/api/schedule',{schedules,timezone:'CST-8'});sortScheduleCards();showFeedback(`已保存 ${cards.length} 个定时任务`)}catch(e){showFeedback(e.message,true)}}
 function irProfileName(slot){return slot===0?'关机':slot===2?'制冷开机场景':'制热开机场景'}
 function irLearnAction(){if(irCandidateReady)return irSave();let dialog=$('irLearnDialog');if(typeof dialog.showModal==='function')dialog.showModal();else{let value=prompt('输入 0 学习关闭、2 学习制冷、3 学习制热');if(['0','2','3'].includes(value))chooseIrLearn(+value)}}
 async function chooseIrLearn(slot){$('irLearnDialog').close();irLearningSlot=slot;let name=irProfileName(slot),action=slot===0?'关闭键':'开机键';if(!confirm(`确认学习“${name}”？请把遥控器设为目标状态后，连续按三次${action}。`))return;try{await api('/api/ir/learn',{slot});showFeedback(`学习已开始，请连续发送三次“${name}”`)}catch(e){showFeedback(e.message,true)}}

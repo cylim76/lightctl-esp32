@@ -24,6 +24,14 @@ assert "'/api/extensions?compact=1'" in PAGE
 assert "?compact=1" in PAGE
 assert SERVER.count('httpd_query_key_value(query, "compact"') >= 3
 assert "compact ? NULL : cJSON_AddArrayToObject(root, \"schedules\")" in SERVER
+assert "api('/api/status')" not in PAGE and "'/api/status?compact=1&logs=1'" in PAGE
+assert "activeTab==='schedules'&&currentStage>=4&&!scheduleLoaded" in PAGE
+assert "Array.isArray(schedules)" in PAGE and "if(!scheduleLoaded)return;" in PAGE
+schedule = SERVER.split("static esp_err_t schedule_get", 1)[1].split("static esp_err_t schedule_post", 1)[0]
+assert "authorized(req)" in schedule and "settings_copy(&cfg)" in schedule
+assert '"/api/schedule", .method = HTTP_GET, .handler = schedule_get' in SERVER
+assert "httpd_resp_send_chunk(req, record, length)" in schedule and "cJSON" not in schedule
+assert '"web_status_no_memory"' in SERVER
 assert "compact ? NULL : cJSON_AddArrayToObject(bh, \"history\")" in SERVER
 assert "compact ? NULL : cJSON_AddArrayToObject(sht, \"history\")" in SERVER
 assert 'add_rf433_frame_json(root, "last_frame", &status.last_frame, !compact)' in SERVER
